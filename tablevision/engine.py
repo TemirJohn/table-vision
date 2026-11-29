@@ -1,0 +1,296 @@
+"""Логика аналитики столов. Не зависит от CV — на вход получает треки людей по кадрам.
+
+Идея:
+  * Каждый человек (track_id от трекера) в каждом кадре привязывается к ближайшей зоне стола.
+  * Человек, который НЕПОДВИЖНО находится у стола >= seat_min_s секунд, становится ГОСТЕМ этого стола.
+  * Любой не-гость, простоявший у стола >= visit_min_s, — это ВИЗИТ (официант/персонал).
+  * Стол ЗАНЯТ, пока у него есть гости. Сессия = непрерывная занятость (с гистерезисом).
+"""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field, asdict
+
+import numpy as np
+
+
+@dataclass
+class Params:
+    seat_min_s: float = 3.0        # сколько сидеть неподвижно у стола, чтобы считаться гостем
+    speed_thresh: float = 0.35     # порог "неподвижности": высот тела в секунду
+    speed_window_s: float = 1.5    # окно для оценки скорости
+    guest_release_s: float = 10.0  # гость вне зоны дольше этого -> перестаёт быть гостем
+    session_start_s: float = 3.0   # стол занят непрерывно столько -> сессия началась
+    session_end_s: float = 15.0    # стол пуст столько -> сессия закончилась
+    visit_min_s: float = 0.8       # минимальная длительность визита персонала
+    visit_gap_s: float = 1.5       # разрывы короче этого склеиваются в один визит
+    visit_still_s: float = 0.8     # сколько надо постоять у стола, чтобы это был подход, а не проход мимо
+
+
+@dataclass
+class Detection:
+    track_id: int
+    box: tuple[float, float, float, float]  # x1, y1, x2, y2
+
+
+@dataclass
+class Visit:
+    table: str
+    track_id: int
+    start: float
+    end: float
+    still: float = 0.0  # сколько секунд из визита человек стоял (а не проходил мимо)
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+@dataclass
+class Session:
+    table: str
+    start: float
+    end: float | None = None
+    started_before_video: bool = False
+    ended_after_video: bool = False
+    counts: list[int] = field(default_factory=list)
+    visits: list[Visit] = field(default_factory=list)
+
+    @property
+    def party_size(self) -> int:
+        nz = [c for c in self.counts if c > 0]
+        return int(round(np.percentile(nz, 80))) if nz else 0
+
+    def to_dict(self) -> dict:
+        first = self.visits[0].start if self.visits else None
+        return {
+            "table": self.table,
+            "start": round(self.start, 1),
+            "end": round(self.end, 1) if self.end is not None else None,
+            "duration_s": round((self.end or self.start) - self.start, 1),
+            "started_before_video": self.started_before_video,
+            "ended_after_video": self.ended_after_video,
+            "party_size": self.party_size,
+            "staff_visits": len(self.visits),
+            # время до первого подхода имеет смысл, только если мы видели посадку
+            "time_to_first_visit_s": (round(first - self.start, 1)
+                                      if first is not None and not self.started_before_video else None),
+            "visits": [{**asdict(v), "start": round(v.start, 1), "end": round(v.end, 1)} for v in self.visits],
+        }
+
+
+class Zones:
+    def __init__(self, zones: dict[str, list[list[float]]]):
+        self.names = list(zones)
+        self.polys = {k: np.array(v, dtype=np.float32) for k, v in zones.items()}
+        self.centers = {k: p.mean(axis=0) for k, p in self.polys.items()}
+
+    def locate(self, pt: tuple[float, float]) -> str | None:
+        """Зона, содержащая точку; при перекрытии — с ближайшим центром."""
+        import cv2
+        hits = [k for k, p in self.polys.items() if cv2.pointPolygonTest(p, pt, False) >= 0]
+        if not hits:
+            return None
+        return min(hits, key=lambda k: np.hypot(*(self.centers[k] - pt)))
+
+
+def anchor(box) -> tuple[float, float]:
+    """Опорная точка человека: по центру, на 70% высоты (у сидящих — область у стола)."""
+    x1, y1, x2, y2 = box
+    return (float((x1 + x2) / 2), float(y1 + 0.7 * (y2 - y1)))
+
+
+@dataclass
+class _Track:
+    hist: deque  # (t, cx, cy, h)
+    table: str | None = None
+    table_since: float = 0.0
+    stationary_since: float | None = None
+    guest_of: str | None = None
+    seated_at: float = 0.0
+    guest_last_seen_in_zone: float = 0.0
+    tables_visited: set = field(default_factory=set)
+    open_visit: Visit | None = None
+
+    def speed(self) -> float:
+        if len(self.hist) < 2:
+            return 0.0
+        t0, x0, y0, _ = self.hist[0]
+        t1, x1, y1, _ = self.hist[-1]
+        h = float(np.median([e[3] for e in self.hist])) or 1.0
+        dt = max(t1 - t0, 1e-6)
+        return float(np.hypot(x1 - x0, y1 - y0) / h / dt)
+
+
+class TableAnalytics:
+    def __init__(self, zones: dict, params: Params | None = None):
+        self.p = params or Params()
+        self.zones = Zones(zones)
+        self.tracks: dict[int, _Track] = {}
+        self.visits: list[Visit] = []
+        self.sessions: list[Session] = []
+        self._open: dict[str, Session | None] = {z: None for z in self.zones.names}
+        self._occ_since: dict[str, float | None] = {z: None for z in self.zones.names}
+        self._empty_since: dict[str, float | None] = {z: None for z in self.zones.names}
+        self._pending_counts: dict[str, list[int]] = {z: [] for z in self.zones.names}
+        self.t_first: float | None = None
+        self.t = 0.0
+        self.state: dict[str, dict] = {}       # текущее состояние для отрисовки
+        self.roles: dict[int, str] = {}        # track_id -> guest/staff/unknown
+        self.timeline: list[dict] = []         # (t, {table: guests}) для графика
+
+    # ---------------------------------------------------------------- per-frame
+    def update(self, t: float, dets: list[Detection]) -> None:
+        p = self.p
+        if self.t_first is None:
+            self.t_first = t
+        self.t = t
+        seen = set()
+
+        for d in dets:
+            seen.add(d.track_id)
+            tr = self.tracks.get(d.track_id)
+            if tr is None:
+                tr = self.tracks[d.track_id] = _Track(hist=deque())
+            cx, cy = anchor(d.box)
+            tr.hist.append((t, cx, cy, d.box[3] - d.box[1]))
+            while tr.hist and t - tr.hist[0][0] > p.speed_window_s:
+                tr.hist.popleft()
+
+            zone = self.zones.locate((cx, cy))
+            if zone != tr.table:
+                tr.table, tr.table_since = zone, t
+            moving = tr.speed() > p.speed_thresh
+            if moving:
+                tr.stationary_since = None
+            elif tr.stationary_since is None:
+                tr.stationary_since = t
+
+            # --- роль
+            if zone is not None:
+                tr.tables_visited.add(zone)
+                still_for = t - max(tr.stationary_since if tr.stationary_since is not None else t, tr.table_since)
+                if tr.guest_of is None and still_for >= p.seat_min_s:
+                    tr.guest_of = zone
+                    tr.seated_at = t - still_for
+                    self._close_visit(tr)  # то, что казалось визитом, оказалось посадкой
+                    self.visits = [v for v in self.visits if v.track_id != d.track_id or v.table != zone]
+                if tr.guest_of == zone:
+                    tr.guest_last_seen_in_zone = t
+            if tr.guest_of and t - tr.guest_last_seen_in_zone > p.guest_release_s:
+                tr.guest_of = None
+
+            # --- визиты персонала
+            if zone is not None and tr.guest_of != zone:
+                v = tr.open_visit
+                if v and v.table == zone and t - v.end <= p.visit_gap_s:
+                    if tr.speed() <= p.speed_thresh:
+                        v.still += t - v.end
+                    v.end = t
+                else:
+                    self._close_visit(tr)
+                    tr.open_visit = Visit(zone, d.track_id, t, t)
+            elif tr.open_visit and t - tr.open_visit.end > p.visit_gap_s:
+                self._close_visit(tr)
+
+        # треки, пропавшие из кадра
+        for tid, tr in self.tracks.items():
+            if tid not in seen and tr.open_visit and t - tr.open_visit.end > p.visit_gap_s:
+                self._close_visit(tr)
+
+        # --- роли для отрисовки
+        self.roles = {}
+        for tid in seen:
+            tr = self.tracks[tid]
+            if tr.guest_of:
+                self.roles[tid] = "guest"
+            elif len(tr.tables_visited) >= 2 or (tr.open_visit and t - tr.open_visit.start >= p.visit_min_s):
+                self.roles[tid] = "staff"
+            else:
+                self.roles[tid] = "unknown"
+
+        # --- занятость столов
+        counts = {z: 0 for z in self.zones.names}
+        seated = {z: t for z in self.zones.names}
+        for tid in seen:
+            tr = self.tracks[tid]
+            if tr.guest_of and tr.table == tr.guest_of:
+                counts[tr.guest_of] += 1
+                seated[tr.guest_of] = min(seated[tr.guest_of], tr.seated_at)
+        self.timeline.append({"t": round(t, 2), **counts})
+        for z, c in counts.items():
+            self._step_session(z, c, t, seated[z])
+
+        self.state = {
+            z: {
+                "guests": counts[z],
+                "session": self._open[z],
+                "elapsed": (t - self._open[z].start) if self._open[z] else None,
+                "visiting": any(tr.open_visit and tr.open_visit.table == z and tr.open_visit.end == t
+                                for tr in self.tracks.values()),
+            }
+            for z in self.zones.names
+        }
+
+    def _close_visit(self, tr: _Track) -> None:
+        v = tr.open_visit
+        tr.open_visit = None
+        if v and v.duration >= self.p.visit_min_s and v.still >= self.p.visit_still_s:
+            self.visits.append(v)
+
+    def _step_session(self, z: str, count: int, t: float, seated_at: float) -> None:
+        p, s = self.p, self._open[z]
+        if count > 0:
+            self._empty_since[z] = None
+            if s is None:
+                if self._occ_since[z] is None:
+                    self._occ_since[z] = seated_at  # гость сел раньше, чем мы его подтвердили
+                    self._pending_counts[z] = []
+                self._pending_counts[z].append(count)
+                if t - self._occ_since[z] >= p.session_start_s:
+                    start = self._occ_since[z]
+                    before = start - self.t_first < 1.0
+                    s = Session(z, start, started_before_video=before, counts=list(self._pending_counts[z]))
+                    self._open[z] = s
+            else:
+                s.counts.append(count)
+        else:
+            self._occ_since[z] = None
+            if s is not None:
+                if self._empty_since[z] is None:
+                    self._empty_since[z] = t
+                if t - self._empty_since[z] >= p.session_end_s:
+                    s.end = self._empty_since[z]
+                    self.sessions.append(s)
+                    self._open[z] = None
+
+    # ---------------------------------------------------------------- finish
+    def finish(self) -> dict:
+        for tr in self.tracks.values():
+            self._close_visit(tr)
+        for z, s in self._open.items():
+            if s is not None:
+                s.end = self._empty_since[z] or self.t
+                s.ended_after_video = self._empty_since[z] is None
+                self.sessions.append(s)
+                self._open[z] = None
+        # привязываем визиты к сессиям
+        for s in self.sessions:
+            s.visits = sorted((v for v in self.visits if v.table == s.table and s.start <= v.start <= s.end),
+                              key=lambda v: v.start)
+        self.sessions.sort(key=lambda s: (s.table, s.start))
+        dur = self.t - (self.t_first or 0)
+        return {
+            "video_duration_s": round(dur, 1),
+            "tables": self.zones.names,
+            "sessions": [s.to_dict() for s in self.sessions],
+            "all_staff_visits": [
+                {**asdict(v), "start": round(v.start, 1), "end": round(v.end, 1)}
+                for v in sorted(self.visits, key=lambda v: v.start)
+            ],
+            "occupancy_pct": {
+                z: round(100 * sum(1 for r in self.timeline if r[z] > 0) / max(len(self.timeline), 1), 1)
+                for z in self.zones.names
+            },
+            "timeline": self.timeline,
+        }

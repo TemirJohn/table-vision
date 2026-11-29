@@ -1,0 +1,28 @@
+[project]
+name = "table-vision"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "TemirJohn", email = "timur.dzhuldasov@outlook.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "lap>=0.5.14",
+    "ultralytics>=8.4.220",
+    "yt-dlp>=2026.11.23",
+]
+
+[project.scripts]
+table-vision = "table_vision:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
