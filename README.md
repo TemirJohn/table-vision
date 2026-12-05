@@ -20,6 +20,10 @@ open runs/cafe/report.html
 ## Живой режим (камера)
 
 ```bash
+# зоны прямо с камеры (вручную: r — взять свежий кадр, если стол загородили)
+uv run python setup_zones.py rtsp://user:pass@192.168.1.10:554/stream1 --out videos/cafe.zones.json
+uv run python setup_zones.py rtsp://… --auto --seconds 60 --out videos/cafe.zones.json  # YOLO, кадры за минуту
+
 uv run python live.py rtsp://user:pass@192.168.1.10:554/stream1 --zones videos/cafe.zones.json
 uv run python live.py 0 --zones videos/cafe.zones.json                         # веб-камера
 uv run python live.py videos/korea.mp4 --zones videos/korea.zones.json         # проверка: файл как поток
@@ -29,6 +33,7 @@ open http://127.0.0.1:8000
 - Кадры читаются в отдельном потоке, анализируется только самый свежий (`--fps 5`), задержка не копится; при обрыве камеры — переподключение.
 - `live/state.json` — состояние зала раз в секунду; дашборд на `http://127.0.0.1:8000` (`--host 0.0.0.0` — для локальной сети, `--port 0` — выключить).
 - `live/tablevision.db` (SQLite) — закрытые сессии с подходами персонала и загрузка столов по минутам.
+- «Персонал у стола» на дашборде — не-гость, который *остановился* (≥ 0.8 с) у стола, где уже сидят гости; прохожие и гости, которые только садятся, не считаются.
 - Ctrl+C — остановка; незакрытые сессии сохраняются с пометкой `ended_by_stop`.
 - Не успевает — `--model models/yolo11s.pt` или меньше `--fps`. `--record live.mp4` / `--show` — видео с разметкой.
 

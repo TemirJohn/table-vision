@@ -112,3 +112,30 @@ def test_live_runner_end_to_end(tmp_path):
     assert table == "T1" and size == 1 and not cut and 0.5 <= dur <= 1.6
     assert db.execute("SELECT count(*) FROM occupancy").fetchone()[0] >= 2  # по строке на стол
     assert not (out / "state.json.tmp").exists()
+
+
+# ---------------------------------------------------------------- «персонал у стола» в живом состоянии
+def _guests_and(extra_by_t):
+    a = TableAnalytics(ZONES, Params())
+    states = []
+    for i in range(250):
+        t = i / FPS
+        dets = [person(1, 80, 100), person(2, 120, 100)]  # гости сидят у T1 всё время
+        dets += extra_by_t(t)
+        a.update(t, dets)
+        states.append((t, a.state["T1"]["visiting"]))
+    return states
+
+
+def test_passerby_is_not_shown_as_staff_at_table():
+    # с 15 по 17 с кто-то быстро проходит через T1 насквозь
+    states = _guests_and(lambda t: [person(7, (t - 15) * 150, 150)] if 15 <= t < 17 else [])
+    assert not any(v for _, v in states)
+
+
+def test_waiter_standing_at_table_is_shown_after_stopping():
+    # с 15 по 20 с официант стоит у T1
+    states = _guests_and(lambda t: [person(9, 160, 160)] if 15 <= t < 20 else [])
+    on = [t for t, v in states if v]
+    assert on and 15.5 <= on[0] <= 17      # не сразу, а когда постоял
+    assert max(on) < 20.1

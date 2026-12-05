@@ -247,11 +247,21 @@ class TableAnalytics:
                 "guests": counts[z],
                 "session": self._open[z],
                 "elapsed": (t - self._open[z].start) if self._open[z] else None,
-                "visiting": any(tr.open_visit and tr.open_visit.table == z and tr.open_visit.end == t
-                                for tr in self.tracks.values()),
+                "visiting": self._someone_at_table(z, t),
             }
             for z in self.zones.names
         }
+
+    def _someone_at_table(self, z: str, t: float) -> bool:
+        """Сейчас у стола с гостями стоит не-гость (официант/персонал).
+
+        Прохожий не считается: нужно постоять >= visit_still_s. Стол без сессии не считается: там
+        не-гости у стола — это, скорее всего, сами гости, которые только садятся.
+        """
+        if self._open[z] is None:
+            return False
+        return any(tr.open_visit and tr.open_visit.table == z and tr.open_visit.end == t
+                   and tr.open_visit.still >= self.p.visit_still_s for tr in self.tracks.values())
 
     def _close_visit(self, tr: _Track) -> None:
         v = tr.open_visit
