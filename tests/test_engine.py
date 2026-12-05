@@ -58,3 +58,60 @@ def test_passerby_is_not_a_staff_visit():
     frames = [[person(1, 100, 100)] + [person(7, 10 + i * 8, 120)] for i in range(150)]  # гость сидит, кто-то идёт мимо
     r = run(frames)
     assert r["all_staff_visits"] == []
+
+
+# ---------------------------------------------------------------- официант, который долго стоит у стола
+def test_waiter_taking_long_order_is_not_a_guest():
+    frames = []
+    for i in range(500):  # 50 секунд
+        t = i / FPS
+        dets = [person(1, 80, 100), person(2, 120, 100)] if 2 <= t < 45 else []
+        if 15 <= t < 35:                      # официант 20 с принимает заказ у T1
+            dets.append(person(9, 160, 160))
+        frames.append(dets)
+    r = run(frames)
+    (s,) = [s for s in r["sessions"] if s["table"] == "T1"]
+    assert s["party_size"] == 2               # официант не стал третьим гостем
+    assert s["staff_visits"] == 1             # и его подход не стёрся
+    assert 9 <= s["time_to_first_visit_s"] <= 14
+
+
+def test_late_companion_still_becomes_guest():
+    frames = []
+    for i in range(1200):  # 120 секунд
+        t = i / FPS
+        dets = [person(1, 80, 100), person(2, 120, 100)] if 2 <= t < 115 else []
+        if 20 <= t < 115:                     # третий друг пришёл позже и сидит до конца
+            dets.append(person(3, 100, 160))
+        frames.append(dets)
+    a = TableAnalytics(ZONES, Params(session_end_s=3))
+    for i, dets in enumerate(frames):
+        a.update(i / FPS, dets)
+        if i / FPS == 100:
+            assert a.state["T1"]["guests"] == 3
+    r = a.finish()
+    (s,) = r["sessions"]
+    assert s["staff_visits"] == 0             # пока ждали, это был «подход», но после посадки он стёрт
+
+
+# ---------------------------------------------------------------- долгий обрыв камеры
+def test_long_camera_gap_splits_sessions():
+    a = TableAnalytics(ZONES, Params(session_end_s=15))
+    for i in range(0, 300):                   # 0–30 с: первые гости
+        a.update(i / FPS, [person(1, 80, 100), person(2, 120, 100)])
+    for i in range(1000, 1300):               # камера молчала 70 с; 100–130 с: за столом уже другие
+        a.update(i / FPS, [person(5, 90, 100)])
+    r = a.finish()
+    first, second = sorted(r["sessions"], key=lambda s: s["start"])
+    assert first["end"] <= 30.5 and first["ended_after_video"]      # конец не видели
+    assert first["party_size"] == 2 and second["party_size"] == 1
+    assert second["start"] >= 100 and second["started_before_video"]  # посадку не видели
+    assert second["time_to_first_visit_s"] is None
+
+
+def test_short_frame_gap_does_not_split_session():
+    a = TableAnalytics(ZONES, Params(session_end_s=15))
+    for i in list(range(0, 300)) + list(range(350, 600)):  # пропали 5 секунд кадров
+        a.update(i / FPS, [person(1, 80, 100)])
+    r = a.finish()
+    assert len(r["sessions"]) == 1

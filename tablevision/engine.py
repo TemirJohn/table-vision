@@ -3,6 +3,8 @@
 Идея:
   * Каждый человек (track_id от трекера) в каждом кадре привязывается к ближайшей зоне стола.
   * Человек, который НЕПОДВИЖНО находится у стола >= seat_min_s секунд, становится ГОСТЕМ этого стола.
+    К столу, где гости уже сидят, нужно простоять join_seat_min_s: иначе официант, принимающий
+    заказ, становится «гостем», а его подход стирается.
   * Любой не-гость, простоявший у стола >= visit_min_s, — это ВИЗИТ (официант/персонал).
   * Стол ЗАНЯТ, пока у него есть гости. Сессия = непрерывная занятость (с гистерезисом).
 """
@@ -18,6 +20,7 @@ import numpy as np
 @dataclass
 class Params:
     seat_min_s: float = 3.0        # сколько сидеть неподвижно у стола, чтобы считаться гостем
+    join_seat_min_s: float = 45.0  # то же, но к столу, где сессия уже идёт (официант с заказом — не гость)
     speed_thresh: float = 0.35     # порог "неподвижности": высот тела в секунду
     speed_window_s: float = 1.5    # окно для оценки скорости
     guest_release_s: float = 10.0  # гость вне зоны дольше этого -> перестаёт быть гостем
@@ -27,6 +30,7 @@ class Params:
     visit_gap_s: float = 1.5       # разрывы короче этого склеиваются в один визит
     visit_still_s: float = 0.8     # сколько надо постоять у стола, чтобы это был подход, а не проход мимо
     track_forget_s: float = 30.0   # трек не виден столько -> забываем его (иначе память растёт бесконечно)
+    gap_close_s: float = 15.0      # кадров не было дольше (обрыв камеры) -> закрываем сессии на моменте обрыва
     visit_keep_s: float = 300.0    # подходы вне сессий храним не дольше этого
 
 
@@ -146,6 +150,7 @@ class TableAnalytics:
         self._empty_since: dict[str, float | None] = {z: None for z in self.zones.names}
         self._pending_counts: dict[str, list[int]] = {z: [] for z in self.zones.names}
         self.t_first: float | None = None
+        self._seen_since = 0.0                 # начало текущего непрерывного наблюдения (после обрыва)
         self.t = 0.0
         self.state: dict[str, dict] = {}       # текущее состояние для отрисовки
         self.roles: dict[int, str] = {}        # track_id -> guest/staff/unknown
@@ -155,7 +160,9 @@ class TableAnalytics:
     def update(self, t: float, dets: list[Detection]) -> None:
         p = self.p
         if self.t_first is None:
-            self.t_first = t
+            self.t_first = self._seen_since = t
+        elif t - self.t > p.gap_close_s:
+            self._handle_gap(t)
         self.t = t
         seen = set()
 
@@ -182,7 +189,8 @@ class TableAnalytics:
             if zone is not None:
                 tr.tables_visited.add(zone)
                 still_for = t - max(tr.stationary_since if tr.stationary_since is not None else t, tr.table_since)
-                if tr.guest_of is None and still_for >= p.seat_min_s:
+                need = p.join_seat_min_s if self._open[zone] is not None else p.seat_min_s
+                if tr.guest_of is None and still_for >= need:
                     tr.guest_of = zone
                     tr.seated_at = t - still_for
                     self._close_visit(tr)  # то, что казалось визитом, оказалось посадкой
@@ -252,6 +260,28 @@ class TableAnalytics:
             for z in self.zones.names
         }
 
+    def _handle_gap(self, t: float) -> None:
+        """Кадров не было дольше gap_close_s: что происходило в зале, неизвестно.
+
+        Открытые сессии закрываем на последнем увиденном моменте с пометкой «конец не видели»,
+        треки сбрасываем (трекер всё равно выдаст новые ID). Иначе гости до обрыва и после
+        склеились бы в одну сессию.
+        """
+        last = self.t
+        for tr in self.tracks.values():
+            self._close_visit(tr)
+        self.tracks.clear()
+        for z in self.zones.names:
+            s = self._open[z]
+            if s is not None:
+                s.end = self._empty_since[z] or last
+                s.ended_after_video = self._empty_since[z] is None
+                self._open[z] = None
+                self._close_session(s)
+            self._occ_since[z] = self._empty_since[z] = None
+            self._pending_counts[z] = []
+        self._seen_since = t
+
     def _someone_at_table(self, z: str, t: float) -> bool:
         """Сейчас у стола с гостями стоит не-гость (официант/персонал).
 
@@ -280,7 +310,7 @@ class TableAnalytics:
                 self._pending_counts[z].append(count)
                 if t - self._occ_since[z] >= p.session_start_s:
                     start = self._occ_since[z]
-                    before = start - self.t_first < 1.0
+                    before = start - self._seen_since < 1.0  # посадку не видели: сели до начала/обрыва
                     s = Session(z, start, started_before_video=before, counts=list(self._pending_counts[z]))
                     self._open[z] = s
             else:

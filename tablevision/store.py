@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     staff_visits INTEGER NOT NULL,
     time_to_first_visit_s REAL,          -- NULL, если посадку не видели или подхода не было
     started_before_start INTEGER NOT NULL, -- гости сидели до запуска
-    ended_by_stop INTEGER NOT NULL         -- сессию оборвала остановка программы, гости ещё сидели
+    ended_by_stop INTEGER NOT NULL         -- конец не видели: остановка программы или обрыв камеры
 );
 CREATE INDEX IF NOT EXISTS sessions_start ON sessions(start_ts);
 CREATE TABLE IF NOT EXISTS visits (

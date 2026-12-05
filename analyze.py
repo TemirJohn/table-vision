@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--seat-min", type=float, default=Params.seat_min_s)
     ap.add_argument("--session-end", type=float, default=Params.session_end_s)
+    ap.add_argument("--join-seat-min", type=float, default=Params.join_seat_min_s)
     a = ap.parse_args()
 
     video = Path(a.video)
@@ -47,7 +48,7 @@ def main():
     raw = out / "annotated_raw.mp4"
     writer = cv2.VideoWriter(str(raw), cv2.VideoWriter_fourcc(*"mp4v"), fps / a.stride, (W, H))
 
-    params = Params(seat_min_s=a.seat_min, session_end_s=a.session_end)
+    params = Params(seat_min_s=a.seat_min, session_end_s=a.session_end, join_seat_min_s=a.join_seat_min)
     an = TableAnalytics(zones, params)
     idx, t0 = 0, time.time()
     while True:

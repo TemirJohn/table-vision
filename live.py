@@ -74,12 +74,14 @@ def main():
     ap.add_argument("--loop", action="store_true", help="видеофайл: крутить по кругу")
     ap.add_argument("--seat-min", type=float, default=Params.seat_min_s)
     ap.add_argument("--session-end", type=float, default=Params.session_end_s)
+    ap.add_argument("--join-seat-min", type=float, default=Params.join_seat_min_s,
+                    help="сколько стоять у стола, где уже сидят, чтобы стать гостем (официант — не гость)")
     a = ap.parse_args()
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     zones = json.loads(Path(a.zones).read_text())
-    params = Params(seat_min_s=a.seat_min, session_end_s=a.session_end)
+    params = Params(seat_min_s=a.seat_min, session_end_s=a.session_end, join_seat_min_s=a.join_seat_min)
     shutil.copyfile(Path(__file__).with_name("tablevision") / "dashboard.html", out / "index.html")
 
     detect = yolo_detector(a.model, a.device, a.conf)  # модель грузим до камеры: первый кадр не устареет
