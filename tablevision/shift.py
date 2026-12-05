@@ -188,7 +188,7 @@ h1{{font-size:26px;margin:0 0 4px}}h2{{font-size:17px;margin:34px 0 12px}}.sub{{
 .scroll{{overflow-x:auto}}
 table{{width:100%;border-collapse:collapse;font-size:14px}}th,td{{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}}
 th{{color:var(--mut);font-weight:500;font-size:12px}}.num{{text-align:right;font-variant-numeric:tabular-nums}}.muted{{color:var(--mut);font-size:13px}}
-.heat th,.heat td{{text-align:center;border-bottom:0;padding:5px 4px;white-space:nowrap}}.heat .rowh{{text-align:left;color:var(--fg);font-weight:600;font-size:13px;padding-right:12px}}
+.heat{{width:auto}}.heat th,.heat td{{text-align:center;border-bottom:0;padding:5px 4px;white-space:nowrap}}.heat .rowh{{text-align:left;color:var(--fg);font-weight:600;font-size:13px;padding-right:12px}}
 .hm{{background:rgba(var(--hot),var(--a));border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums;min-width:52px;border:2px solid var(--card)}}
 .hm.none{{background:var(--track);color:var(--mut)}}
 .heat .sep th,.heat .sep td{{padding-top:14px}}

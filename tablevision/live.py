@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,6 +60,12 @@ class LiveRunner:
         self.frames = 0
         self.proc_fps = 0.0
         self.stopped = False
+        self.source_ended = False   # файл доиграл до конца (а не остановили кнопкой)
+        self._stop_req = threading.Event()
+
+    def request_stop(self) -> None:
+        """Остановить из другого потока (кнопка «Стоп»). Цикл заметит это в течение ~1 с."""
+        self._stop_req.set()
 
     def _on_session(self, s: Session) -> None:
         self.store.save_session(s)
@@ -76,15 +83,21 @@ class LiveRunner:
         seq, next_state, t = 0, 0.0, 0.0
         win_t, win_n = time.monotonic(), 0
         try:
-            while self.opts.max_frames is None or self.frames < self.opts.max_frames:
+            silent_since = time.monotonic()
+            while (self.opts.max_frames is None or self.frames < self.opts.max_frames) \
+                    and not self._stop_req.is_set():
                 loop_start = time.monotonic()
-                item = self.src.read(seq)
+                item = self.src.read(seq, timeout=1.0)  # коротко: чтобы быстро заметить «Стоп»
                 if item is None:
+                    self.source_ended = True
                     break  # файл кончился
                 frame, ts, seq = item
                 if frame is None:
-                    print("  нет кадров от источника…", flush=True)
+                    if time.monotonic() - silent_since > 10:
+                        print("  нет кадров от источника…", flush=True)
+                        silent_since = time.monotonic()
                     continue
+                silent_since = time.monotonic()
                 t = ts - self.t0
                 dets = self.detect(frame)
                 self.an.update(t, dets)

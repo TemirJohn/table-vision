@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Table Vision</title>
+<style>
+:root{--bg:#f6f6f4;--fg:#1b1b19;--mut:#6d6d67;--line:#e3e2dd;--card:#fff;--soft:#efeeea;--acc:#e3262b;--acc-fg:#fff;
+  --ok:#16a34a;--warn:#d92d20;--staff:#ea580c;--busy:#1b1b19}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe6;--mut:#9a9992;--line:#2c2c2a;--card:#1e1e1c;--soft:#262624;--busy:#ecebe6}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;background:var(--bg);color:var(--fg)}
+button,input,select{font:inherit;color:inherit}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar{max-width:1240px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:19px;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}
+.logo i{width:12px;height:12px;border-radius:50%;background:var(--acc);display:inline-block}
+nav{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:10px}
+nav button{border:0;background:none;padding:6px 14px;border-radius:7px;cursor:pointer;color:var(--mut);font-weight:600}
+nav button.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.spacer{flex:1}
+.pill{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:7px}
+.pill .dot{width:9px;height:9px;border-radius:50%;background:var(--mut)}
+.pill.run .dot{background:var(--ok);box-shadow:0 0 0 4px rgba(22,163,74,.18)}
+.pill.err .dot{background:var(--warn)}
+.btn{border:1px solid var(--line);background:var(--card);padding:8px 14px;border-radius:9px;cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--mut)}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
+.btn.big{padding:10px 22px;font-size:16px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{font-size:18px;margin:0 0 4px}.hint{color:var(--mut);font-size:14px;margin:0 0 14px}
+.muted{color:var(--mut);font-size:13px}
+/* Зал */
+.hall{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.hall{grid-template-columns:1fr}}
+.video{background:#0e0e0d;border-radius:14px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#9a9992;text-align:center;padding:0}
+.video img{width:100%;height:100%;object-fit:contain;display:block}
+.video .ph{padding:30px;max-width:420px}
+.video .ph b{display:block;color:#ecebe6;font-size:18px;margin-bottom:6px}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.kpi span{color:var(--mut);font-size:13px}
+.kpi.warn{border-color:var(--warn)}.kpi.warn b{color:var(--warn)}
+.tables{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.t{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-height:108px}
+.t .name{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--mut)}
+.t.busy .badge{background:var(--busy);color:var(--card)}
+.t.alert{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset}.t.alert .badge{background:var(--warn);color:#fff}
+.big{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.line{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
+.line.warn{color:var(--warn);font-weight:600}.line.staff{color:var(--staff);font-weight:600}
+/* Настройка */
+.steps{display:grid;gap:16px}
+.step-h{display:flex;align-items:baseline;gap:10px}.num{width:26px;height:26px;border-radius:50%;background:var(--fg);color:var(--bg);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
+.seg{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.seg button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;cursor:pointer;text-align:left;min-width:190px}
+.seg button b{display:block}.seg button span{color:var(--mut);font-size:12px}
+.seg button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.row input[type=text],.row select,.row input[type=number],.row input[type=date],.row input[type=time]{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:8px 10px}
+.row input[type=text]{min-width:min(520px,100%)}
+.canvas-wrap{position:relative;border-radius:12px;overflow:hidden;background:#0e0e0d;min-height:120px}
+canvas{display:block;width:100%;cursor:crosshair}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chip{background:var(--soft);border-radius:99px;padding:4px 6px 4px 12px;font-size:13px;display:flex;align-items:center;gap:4px}
+.chip button{border:0;background:none;cursor:pointer;color:var(--mut);font-size:15px;line-height:1;padding:0 4px}
+.ok{color:var(--ok);font-weight:600}
+/* Отчёты */
+iframe{width:100%;height:1400px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1}.toast.bad{background:var(--warn);color:#fff}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="logo"><i></i>Table Vision</div>
+  <nav>
+    <button data-tab="hall" class="on">Зал</button>
+    <button data-tab="setup">Настройка</button>
+    <button data-tab="reports">Отчёты</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="pill" id="pill"><span class="dot"></span><span id="pillText">…</span></div>
+  <button class="btn primary big" id="startStop">Старт</button>
+</div></header>
+
+<main>
+<!-- ============================== ЗАЛ -->
+<section id="tab-hall" class="on">
+  <div class="hall">
+    <div>
+      <div class="video" id="video"><div class="ph"><b>Анализ не запущен</b>Нажмите «Старт» справа вверху.
+        Если это первый запуск — сначала откройте «Настройка» и обведите столы.</div></div>
+      <p class="muted" id="srcLine"></p>
+    </div>
+    <div>
+      <div class="kpis" id="kpis"></div>
+      <div class="tables" id="tables"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== НАСТРОЙКА -->
+<section id="tab-setup">
+  <div class="steps">
+    <div class="card">
+      <div class="step-h"><span class="num">1</span><h2>Откуда видео</h2></div>
+      <p class="hint">Камера в кафе, камера этого компьютера или готовое видео для проверки.</p>
+      <div class="seg" id="srcType">
+        <button data-type="webcam"><b>Камера компьютера</b><span>встроенная или подключённая</span></button>
+        <button data-type="file"><b>Видеофайл</b><span>проверить на записи</span></button>
+        <button data-type="url"><b>IP-камера</b><span>камера в кафе, адрес rtsp://…</span></button>
+      </div>
+      <div id="src-webcam" class="row" hidden>
+        <select id="webcamNum">
+          <option value="0">Камера 1 (обычно встроенная)</option>
+          <option value="1">Камера 2 (iPhone / внешняя)</option>
+          <option value="2">Камера 3</option>
+        </select>
+        <span class="muted">Первый раз Mac спросит разрешение на камеру — разрешите.</span>
+      </div>
+      <div id="src-file" hidden>
+        <div class="row"><select id="videoList"></select>
+          <label class="btn">Загрузить видео…<input type="file" id="upload" accept="video/*" hidden></label>
+          <span class="muted" id="uploadMsg"></span></div>
+        <p class="muted">Видео проигрывается в реальном темпе, как будто это камера.</p>
+      </div>
+      <div id="src-url" hidden>
+        <div class="row"><input type="text" id="camUrl" placeholder="rtsp://логин:пароль@192.168.1.10:554/stream1"></div>
+        <p class="muted">Адрес есть в настройках или инструкции камеры (ищите «RTSP»). Компьютер должен быть в той же сети, что и камера.</p>
+      </div>
+      <div class="row"><button class="btn primary" id="saveSrc">Сохранить и показать кадр</button></div>
+    </div>
+
+    <div class="card">
+      <div class="step-h"><span class="num">2</span><h2>Обведите столы</h2></div>
+      <p class="hint">Кликайте по углам вокруг стола <b>вместе со стульями</b>, затем «Стол готов» (или Enter).
+        Так для каждого стола. Можно нажать «Найти автоматически».</p>
+      <div class="row">
+        <button class="btn" id="zDone">Стол готов</button>
+        <button class="btn" id="zUndo">Отменить точку</button>
+        <button class="btn" id="zClear">Очистить всё</button>
+        <button class="btn" id="zFresh">Другой кадр</button>
+        <button class="btn" id="zAuto">Найти автоматически</button>
+        <span class="muted" id="autoMsg"></span>
+      </div>
+      <div class="canvas-wrap"><canvas id="cv"></canvas></div>
+      <div class="chips" id="chips"></div>
+      <div class="row"><button class="btn primary" id="zSave">Сохранить столы</button><span id="zMsg" class="muted"></span></div>
+    </div>
+
+    <div class="card">
+      <div class="step-h"><span class="num">3</span><h2>Параметры</h2></div>
+      <div class="row">Подсвечивать стол, если к гостям не подходили дольше
+        <input type="number" id="alertMin" min="0.5" max="120" step="0.5" style="width:80px"> мин</div>
+      <div class="row">Модель распознавания <select id="model"></select>
+        <span class="muted">«быстрее» — если анализ тормозит (при первом выборе скачается из интернета)</span></div>
+      <div class="row">Кадров в секунду <select id="fps"><option>3</option><option>5</option><option>8</option><option>10</option></select></div>
+      <div class="row"><button class="btn primary" id="saveParams">Сохранить параметры</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== ОТЧЁТЫ -->
+<section id="tab-reports">
+  <div class="card" style="margin-bottom:14px">
+    <div class="row">
+      <button class="btn" id="rToday">Сегодня</button>
+      <button class="btn" id="rYesterday">Вчера</button>
+      <span class="muted">или</span>
+      день <input type="date" id="rDate">
+      с <input type="time" id="rFrom" value="00:00">
+      до <input type="time" id="rTo">
+      <button class="btn primary" id="rShow">Показать</button>
+    </div>
+    <p class="muted">Пустое «до» — до текущего момента. Смена через полночь: например с 18:00 до 02:00.</p>
+  </div>
+  <iframe id="report" title="Отчёт за смену"></iframe>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
+let S = null;              // последний /api/status
+let setupLoaded = false;
+
+function toast(msg, bad) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : "");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = "toast", bad ? 5000 : 2500);
+}
+async function api(path, body, raw) {
+  const r = await fetch(path, {method: "POST", body: raw || JSON.stringify(body || {}),
+    headers: raw ? {} : {"Content-Type": "application/json"}});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ------------------------------------------------------------ вкладки
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
+  document.querySelectorAll("section").forEach(x => x.classList.toggle("on", x.id === "tab-" + name));
+  if (name === "setup" && !setupLoaded) loadSetup();
+  if (name === "reports" && !$("report").src) showReport(today());
+}
+
+// ------------------------------------------------------------ статус и «Зал»
+const PHASE = {idle: "остановлено", starting: "запускаю…", running: "идёт анализ", stopping: "останавливаю…",
+  finished: "видео закончилось", error: "ошибка"};
+let videoOn = false;
+
+async function poll() {
+  try {
+    S = await (await fetch("/api/status", {cache: "no-store"})).json();
+  } catch (e) { $("pillText").textContent = "нет связи с программой"; $("pill").className = "pill err"; return; }
+  const running = ["starting", "running", "stopping"].includes(S.phase);
+  $("pill").className = "pill" + (S.phase === "running" ? " run" : S.phase === "error" ? " err" : "");
+  let txt = PHASE[S.phase] || S.phase;
+  if (S.message) txt += " — " + S.message;
+  if (S.phase === "running" && S.state && !S.state.stopped) txt += ` · ${S.state.fps} к/с`;
+  $("pillText").textContent = txt;
+  const btn = $("startStop");
+  btn.textContent = running ? "Стоп" : "Старт";
+  btn.classList.toggle("primary", !running);
+  btn.disabled = S.phase === "stopping" || (!running && !(S.zones && Object.keys(S.zones.zones || {}).length));
+  btn.title = btn.disabled && !running ? "Сначала обведите столы на вкладке «Настройка»" : "";
+  const src = S.config.source;
+  $("srcLine").textContent = "Источник: " + ({webcam: "камера компьютера №" + (+src.value + 1), file: "видео " + src.value,
+    url: "IP-камера"}[src.type]) + (S.zones ? ` · столов: ${Object.keys(S.zones.zones).length}` : " · столы не размечены");
+  setVideo(S.phase === "running" || S.phase === "starting");
+  renderHall();
+  if (S.auto && S.auto.status === "running") $("autoMsg").textContent = S.auto.message || "ищу…";
+  if (S.auto && autoWaiting && S.auto.status !== "running") autoDone(S.auto);
+}
+
+function setVideo(on) {
+  if (on === videoOn) return;
+  videoOn = on;
+  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="видео с разметкой">` :
+    `<div class="ph"><b>${S && S.phase === "finished" ? "Видео закончилось" : "Анализ не запущен"}</b>Нажмите «Старт» справа вверху.
+     Если это первый запуск — сначала откройте «Настройка» и обведите столы.</div>`;
+}
+
+function renderHall() {
+  const st = S.state;
+  if (!st || !st.tables) { $("kpis").innerHTML = ""; $("tables").innerHTML = '<p class="muted">Здесь появятся столы после запуска.</p>'; return; }
+  const busy = st.tables.filter(t => t.busy);
+  const waiting = busy.filter(t => t.waiting_s !== null && t.waiting_s >= st.alert_wait_s);
+  $("kpis").innerHTML = [
+    [`${busy.length}/${st.tables.length}`, "столов занято"],
+    [busy.reduce((a, t) => a + t.guests, 0), "гостей сейчас"],
+    [waiting.length, "долго ждут официанта", waiting.length > 0],
+    [st.sessions_closed, "посадок завершено"],
+  ].map(([v, l, w]) => `<div class="kpi${w ? " warn" : ""}"><b>${v}</b><span>${l}</span></div>`).join("");
+  $("tables").innerHTML = st.tables.map(t => {
+    const alert = t.waiting_s !== null && t.waiting_s >= st.alert_wait_s;
+    let body;
+    if (!t.busy) body = '<div class="line">свободен</div>';
+    else body = (t.guests ? `<div class="big">${t.guests} <span class="line">гост.</span></div>` :
+      '<div class="big">— <span class="line">гостей сейчас не видно</span></div>') + `
+      <div class="line">сидят ${mmss(t.elapsed_s)} · подходов ${t.visits}</div>` +
+      (t.staff_here ? '<div class="line staff">персонал у стола</div>' :
+       t.waiting_s !== null ? `<div class="line${alert ? " warn" : ""}">ждут без подхода ${mmss(t.waiting_s)}</div>` :
+       `<div class="line">подходили ${mmss(t.last_visit_ago_s)} назад</div>`);
+    return `<div class="t${t.busy ? " busy" : ""}${alert ? " alert" : ""}"><div class="name">${esc(t.name)}
+      <span class="badge">${alert ? "ждут!" : t.busy ? "занят" : "свободен"}</span></div>${body}</div>`;
+  }).join("");
+}
+
+$("startStop").onclick = async () => {
+  const running = ["starting", "running"].includes(S && S.phase);
+  try { await api(running ? "/api/stop" : "/api/start"); showTab("hall"); poll(); }
+  catch (e) { toast(e.message, true); if (/столы/.test(e.message)) showTab("setup"); }
+};
+
+// ------------------------------------------------------------ шаг 1: источник
+let srcType = "file";
+document.querySelectorAll("#srcType button").forEach(b => b.onclick = () => pickType(b.dataset.type));
+function pickType(t) {
+  srcType = t;
+  document.querySelectorAll("#srcType button").forEach(x => x.classList.toggle("on", x.dataset.type === t));
+  ["webcam", "file", "url"].forEach(k => $("src-" + k).hidden = k !== t);
+}
+function fillVideos(list, selected) {
+  $("videoList").innerHTML = list.map(v => `<option${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("")
+    || "<option disabled>нет видео — загрузите</option>";
+}
+async function loadSetup() {
+  if (!S) await poll();
+  const c = S.config;
+  pickType(c.source.type);
+  fillVideos(S.videos, c.source.type === "file" ? c.source.value : null);
+  if (c.source.type === "webcam") $("webcamNum").value = c.source.value;
+  if (c.source.type === "url") $("camUrl").value = c.source.value;
+  $("alertMin").value = c.alert_min;
+  $("model").innerHTML = S.models.map(m => `<option${m === c.model ? " selected" : ""}>${m}</option>`).join("");
+  $("fps").value = String(c.fps | 0);
+  setupLoaded = true;
+  zones = S.zones ? JSON.parse(JSON.stringify(S.zones.zones)) : {};
+  loadFrame(false);
+}
+$("saveSrc").onclick = async () => {
+  const value = {webcam: $("webcamNum").value, file: $("videoList").value, url: $("camUrl").value}[srcType];
+  try {
+    await api("/api/config", {source: {type: srcType, value}});
+    await poll();
+    zones = S.zones ? JSON.parse(JSON.stringify(S.zones.zones)) : {};
+    cur = [];
+    toast("Источник сохранён");
+    loadFrame(false);
+  } catch (e) { toast(e.message, true); }
+};
+$("upload").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $("uploadMsg").textContent = `загружаю ${f.name}…`;
+  try {
+    const r = await api("/api/upload?name=" + encodeURIComponent(f.name), null, f);
+    await poll(); fillVideos(S.videos, r.value); $("uploadMsg").textContent = "загружено";
+  } catch (err) { $("uploadMsg").textContent = ""; toast(err.message, true); }
+  e.target.value = "";
+};
+
+// ------------------------------------------------------------ шаг 2: столы
+const cv = $("cv"), ctx = cv.getContext("2d");
+let img = null, zones = {}, cur = [], scale = 1;
+const COLORS = ["#ffd60a", "#4cc9f0", "#80ed99", "#ff8fab", "#c77dff", "#ffb703", "#90e0ef", "#f15bb5"];
+
+function loadFrame(fresh) {
+  $("zMsg").textContent = "загружаю кадр…";
+  const im = new Image();
+  im.onload = () => { img = im; $("zMsg").textContent = ""; draw(); };
+  im.onerror = async () => {
+    const r = await fetch("/api/snapshot.jpg").catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    $("zMsg").textContent = ""; toast("Нет кадра: " + (j.error || "источник недоступен"), true);
+  };
+  im.src = `/api/snapshot.jpg?fresh=${fresh ? 1 : 0}&t=${Date.now()}`;
+}
+function draw() {
+  if (!img) return;
+  const w = cv.parentElement.clientWidth;
+  scale = w / img.naturalWidth;
+  cv.width = w * devicePixelRatio; cv.height = img.naturalHeight * scale * devicePixelRatio;
+  cv.style.height = img.naturalHeight * scale + "px";
+  ctx.setTransform(devicePixelRatio * scale, 0, 0, devicePixelRatio * scale, 0, 0);
+  ctx.drawImage(img, 0, 0);
+  const lw = 3 / scale;
+  Object.entries(zones).forEach(([name, poly], i) => {
+    const c = COLORS[i % COLORS.length];
+    ctx.beginPath(); poly.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+    ctx.fillStyle = c + "33"; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.stroke();
+    const [x0, y0] = poly.reduce(([a, b], [x, y]) => [Math.min(a, x), Math.min(b, y)], [1e9, 1e9]);
+    ctx.font = `bold ${16 / scale}px sans-serif`;
+    const tw = ctx.measureText(name).width;
+    ctx.fillStyle = "rgba(0,0,0,.7)"; ctx.fillRect(x0, y0, tw + 12 / scale, 24 / scale);
+    ctx.fillStyle = c; ctx.fillText(name, x0 + 6 / scale, y0 + 17 / scale);
+  });
+  if (cur.length) {
+    ctx.beginPath(); cur.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = lw; ctx.setLineDash([8 / scale, 6 / scale]); ctx.stroke(); ctx.setLineDash([]);
+    cur.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 5 / scale, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); });
+  }
+  $("chips").innerHTML = Object.keys(zones).map(n =>
+    `<span class="chip">${esc(n)}<button title="удалить" data-del="${esc(n)}">×</button></span>`).join("") ||
+    '<span class="muted">Столов пока нет.</span>';
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { delete zones[b.dataset.del]; draw(); });
+}
+window.addEventListener("resize", draw);
+cv.onclick = e => {
+  if (!img) return;
+  const r = cv.getBoundingClientRect();
+  cur.push([Math.round((e.clientX - r.left) / scale), Math.round((e.clientY - r.top) / scale)]);
+  draw();
+};
+function nextName() { let i = 1; while (zones["Стол " + i]) i++; return "Стол " + i; }
+function finishTable() {
+  if (cur.length < 3) return toast("Нужно хотя бы 3 точки вокруг стола", true);
+  zones[nextName()] = cur; cur = []; draw();
+}
+$("zDone").onclick = finishTable;
+$("zUndo").onclick = () => { cur.pop(); draw(); };
+$("zClear").onclick = () => { if (confirm("Удалить все столы?")) { zones = {}; cur = []; draw(); } };
+$("zFresh").onclick = () => loadFrame(true);
+document.addEventListener("keydown", e => {
+  if (!$("tab-setup").classList.contains("on") || e.target.tagName === "INPUT") return;
+  if (e.key === "Enter") finishTable();
+  if (e.key === "Backspace" || (e.key === "z" && (e.metaKey || e.ctrlKey))) { cur.pop(); draw(); }
+});
+$("zSave").onclick = async () => {
+  if (cur.length >= 3) finishTable();
+  if (!Object.keys(zones).length) return toast("Обведите хотя бы один стол", true);
+  try {
+    await api("/api/zones", {zones, size: img ? [img.naturalWidth, img.naturalHeight] : null});
+    $("zMsg").innerHTML = '<span class="ok">Сохранено. Можно нажимать «Старт».</span>';
+    poll();
+  } catch (e) { toast(e.message, true); }
+};
+let autoWaiting = false;
+$("zAuto").onclick = async () => {
+  try { await api("/api/find-tables"); autoWaiting = true; $("autoMsg").textContent = "ищу столы…"; }
+  catch (e) { toast(e.message, true); }
+};
+function autoDone(a) {
+  autoWaiting = false;
+  $("autoMsg").textContent = a.message || "";
+  if (a.status === "done" && a.zones && Object.keys(a.zones).length) {
+    zones = {}; Object.values(a.zones).forEach(p => zones[nextName()] = p); cur = []; draw();
+    toast("Проверьте рамки и нажмите «Сохранить столы»");
+  } else if (a.status === "error") toast(a.message, true);
+}
+
+// ------------------------------------------------------------ шаг 3: параметры
+$("saveParams").onclick = async () => {
+  try {
+    await api("/api/config", {alert_min: +$("alertMin").value, model: $("model").value, fps: +$("fps").value});
+    toast("Сохранено. Новые параметры — со следующего «Старт».");
+  } catch (e) { toast(e.message, true); }
+};
+
+// ------------------------------------------------------------ отчёты
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+function showReport(date) {
+  $("rDate").value = date;
+  const q = new URLSearchParams({date: $("rDate").value, from: $("rFrom").value, to: $("rTo").value});
+  $("report").src = "/report?" + q;
+}
+$("rToday").onclick = () => { $("rFrom").value = "00:00"; $("rTo").value = ""; showReport(today()); };
+$("rYesterday").onclick = () => { const d = new Date(); d.setDate(d.getDate() - 1);
+  $("rFrom").value = "00:00"; $("rTo").value = ""; showReport(ymd(d)); };
+$("rShow").onclick = () => showReport($("rDate").value || today());
+
+poll().then(() => { if (!S.zones) showTab("setup"); });
+setInterval(poll, 1000);
+</script>
+</body>
+</html>
