@@ -17,6 +17,21 @@ uv run python analyze.py videos/cafe.mp4 --stride 3 --seat-min 6 --session-end 2
 open runs/cafe/report.html
 ```
 
+## Живой режим (камера)
+
+```bash
+uv run python live.py rtsp://user:pass@192.168.1.10:554/stream1 --zones videos/cafe.zones.json
+uv run python live.py 0 --zones videos/cafe.zones.json                         # веб-камера
+uv run python live.py videos/korea.mp4 --zones videos/korea.zones.json         # проверка: файл как поток
+open http://127.0.0.1:8000
+```
+
+- Кадры читаются в отдельном потоке, анализируется только самый свежий (`--fps 5`), задержка не копится; при обрыве камеры — переподключение.
+- `live/state.json` — состояние зала раз в секунду; дашборд на `http://127.0.0.1:8000` (`--host 0.0.0.0` — для локальной сети, `--port 0` — выключить).
+- `live/tablevision.db` (SQLite) — закрытые сессии с подходами персонала и загрузка столов по минутам.
+- Ctrl+C — остановка; незакрытые сессии сохраняются с пометкой `ended_by_stop`.
+- Не успевает — `--model models/yolo11s.pt` или меньше `--fps`. `--record live.mp4` / `--show` — видео с разметкой.
+
 ## Как устроено
 
 | Файл | Что делает |
@@ -25,6 +40,11 @@ open runs/cafe/report.html
 | `analyze.py` | YOLO11 (люди) + ByteTrack (ID) → движок → видео с разметкой + `result.json` + `report.html` |
 | `tablevision/engine.py` | логика: гость / персонал, сессии, визиты (без CV, покрыта тестами) |
 | `tablevision/report.py` | HTML-отчёт |
+| `live.py` | живой режим: камера → YOLO → движок → дашборд + SQLite |
+| `tablevision/source.py` | чтение камеры/файла в отдельном потоке, только свежий кадр, переподключение |
+| `tablevision/live.py` | живой цикл (детектор подставляется — тестируется без YOLO) |
+| `tablevision/store.py` | SQLite и `state.json` |
+| `tablevision/draw.py` | разметка кадра (общая для `analyze.py` и `live.py`) |
 
 Правила (эвристики, настраиваются в `Params`):
 - **Гость** — неподвижен у стола ≥ `seat_min_s` секунд.

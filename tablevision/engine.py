@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field, asdict
+from typing import Callable
 
 import numpy as np
 
@@ -25,6 +26,8 @@ class Params:
     visit_min_s: float = 0.8       # минимальная длительность визита персонала
     visit_gap_s: float = 1.5       # разрывы короче этого склеиваются в один визит
     visit_still_s: float = 0.8     # сколько надо постоять у стола, чтобы это был подход, а не проход мимо
+    track_forget_s: float = 30.0   # трек не виден столько -> забываем его (иначе память растёт бесконечно)
+    visit_keep_s: float = 300.0    # подходы вне сессий храним не дольше этого
 
 
 @dataclass
@@ -123,8 +126,17 @@ class _Track:
 
 
 class TableAnalytics:
-    def __init__(self, zones: dict, params: Params | None = None):
+    """Аналитика по кадрам.
+
+    on_session: вызывается с каждой закрытой сессией (с привязанными подходами). Если задан, закрытые
+        сессии не копятся в памяти — режим для долгой работы с камерой.
+    timeline_max: сколько последних точек таймлайна хранить (None — все, как для видеофайла).
+    """
+
+    def __init__(self, zones: dict, params: Params | None = None,
+                 on_session: Callable[[Session], None] | None = None, timeline_max: int | None = None):
         self.p = params or Params()
+        self.on_session = on_session
         self.zones = Zones(zones)
         self.tracks: dict[int, _Track] = {}
         self.visits: list[Visit] = []
@@ -137,7 +149,7 @@ class TableAnalytics:
         self.t = 0.0
         self.state: dict[str, dict] = {}       # текущее состояние для отрисовки
         self.roles: dict[int, str] = {}        # track_id -> guest/staff/unknown
-        self.timeline: list[dict] = []         # (t, {table: guests}) для графика
+        self.timeline: deque[dict] = deque(maxlen=timeline_max)  # (t, {table: guests}) для графика
 
     # ---------------------------------------------------------------- per-frame
     def update(self, t: float, dets: list[Detection]) -> None:
@@ -193,10 +205,17 @@ class TableAnalytics:
             elif tr.open_visit and t - tr.open_visit.end > p.visit_gap_s:
                 self._close_visit(tr)
 
-        # треки, пропавшие из кадра
+        # треки, пропавшие из кадра; давно пропавшие забываем
+        forgotten = []
         for tid, tr in self.tracks.items():
-            if tid not in seen and tr.open_visit and t - tr.open_visit.end > p.visit_gap_s:
+            if tid in seen:
+                continue
+            if tr.open_visit and t - tr.open_visit.end > p.visit_gap_s:
                 self._close_visit(tr)
+            if t - tr.hist[-1][0] > p.track_forget_s:
+                forgotten.append(tid)
+        for tid in forgotten:
+            del self.tracks[tid]
 
         # --- роли для отрисовки
         self.roles = {}
@@ -220,6 +239,8 @@ class TableAnalytics:
         self.timeline.append({"t": round(t, 2), **counts})
         for z, c in counts.items():
             self._step_session(z, c, t, seated[z])
+
+        self._prune_visits(t)
 
         self.state = {
             z: {
@@ -261,8 +282,32 @@ class TableAnalytics:
                     self._empty_since[z] = t
                 if t - self._empty_since[z] >= p.session_end_s:
                     s.end = self._empty_since[z]
-                    self.sessions.append(s)
                     self._open[z] = None
+                    self._close_session(s)
+
+    def _close_session(self, s: Session) -> None:
+        """Камера: привязывает подходы и сразу отдаёт сессию наружу. Видеофайл: копит до finish."""
+        if self.on_session is None:
+            self.sessions.append(s)
+            return
+        s.visits = self._visits_of(s)
+        self.visits = [v for v in self.visits if v.table != s.table or v.start > s.end]
+        self.on_session(s)
+
+    def _visits_of(self, s: Session) -> list[Visit]:
+        return sorted((v for v in self.visits if v.table == s.table and s.start <= v.start <= s.end),
+                      key=lambda v: v.start)
+
+    def _prune_visits(self, t: float) -> None:
+        """Старые подходы, не попадающие в открытую сессию, выбрасываем."""
+        if self.on_session is None:
+            return  # видеофайл: всё нужно для итогового отчёта
+        keep = []
+        for v in self.visits:
+            s = self._open[v.table]
+            if t - v.end <= self.p.visit_keep_s or (s is not None and v.start >= s.start):
+                keep.append(v)
+        self.visits = keep
 
     # ---------------------------------------------------------------- finish
     def finish(self) -> dict:
@@ -272,12 +317,10 @@ class TableAnalytics:
             if s is not None:
                 s.end = self._empty_since[z] or self.t
                 s.ended_after_video = self._empty_since[z] is None
-                self.sessions.append(s)
                 self._open[z] = None
-        # привязываем визиты к сессиям
-        for s in self.sessions:
-            s.visits = sorted((v for v in self.visits if v.table == s.table and s.start <= v.start <= s.end),
-                              key=lambda v: v.start)
+                self._close_session(s)
+        for s in self.sessions:  # видеофайл: привязываем подходы, когда известны все
+            s.visits = self._visits_of(s)
         self.sessions.sort(key=lambda s: (s.table, s.start))
         dur = self.t - (self.t_first or 0)
         return {
@@ -292,5 +335,5 @@ class TableAnalytics:
                 z: round(100 * sum(1 for r in self.timeline if r[z] > 0) / max(len(self.timeline), 1), 1)
                 for z in self.zones.names
             },
-            "timeline": self.timeline,
+            "timeline": list(self.timeline),
         }
