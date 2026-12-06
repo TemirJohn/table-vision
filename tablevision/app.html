@@ -3,89 +3,189 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Table Vision</title>
+<title>Turnly</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23fff'/%3E%3Cpath d='M43.1 14.2A21 21 0 1 1 19.1 15.5' fill='none' stroke='%2316171c' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M24.6 11.1L22.5 19.8L15.7 11.1Z' fill='%2316171c'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23e3262b'/%3E%3C/svg%3E">
 <style>
-:root{--bg:#f6f6f4;--fg:#1b1b19;--mut:#6d6d67;--line:#e3e2dd;--card:#fff;--soft:#efeeea;--acc:#e3262b;--acc-fg:#fff;
-  --ok:#16a34a;--warn:#d92d20;--staff:#ea580c;--busy:#1b1b19}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe6;--mut:#9a9992;--line:#2c2c2a;--card:#1e1e1c;--soft:#262624;--busy:#ecebe6}}
+@font-face{font-family:"Manrope";src:url(/static/Manrope.ttf) format("truetype");font-weight:200 800;font-display:swap}
+/*
+  Turnly. Красный значит только одно: «к этому столу пора подойти».
+  Кнопки и выбор — чернильные, служебное — серое.
+*/
+:root{
+  --paper:#f3f3f5; --card:#fff; --ink:#16171c; --mut:#6b6e78; --faint:#9a9ca5; --line:#e2e3e8; --soft:#ebebef;
+  --red:#e3262b; --red-soft:#fdecec; --amber:#d97706; --amber-soft:#fef3e2; --green:#15803d;
+  --r-lg:20px; --r-md:12px; --r-sm:8px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#101114; --card:#1a1b20; --ink:#f1f1f4; --mut:#a0a3ad; --faint:#70737d; --line:#2b2d34; --soft:#24262c;
+  --red-soft:#3a1517; --amber-soft:#33240e; --green:#4ade80;
+}}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;background:var(--bg);color:var(--fg)}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:500 15px/1.5 "Manrope",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--paper);color:var(--ink);
+  font-feature-settings:"tnum" 1}
 button,input,select{font:inherit;color:inherit}
-header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
-.bar{max-width:1240px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-.logo{font-weight:800;font-size:19px;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}
-.logo i{width:12px;height:12px;border-radius:50%;background:var(--acc);display:inline-block}
-nav{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:10px}
-nav button{border:0;background:none;padding:6px 14px;border-radius:7px;cursor:pointer;color:var(--mut);font-weight:600}
-nav button.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em;line-height:1.2}
+p{margin:0}
+.mut{color:var(--mut)}
+
+/* ---------- шапка */
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--paper) 88%,transparent);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar{max-width:1280px;margin:0 auto;padding:0 24px;height:64px;display:flex;align-items:center;gap:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.03em}
+.brand svg{width:30px;height:30px;flex:none;border-radius:8px;background:#fff;box-shadow:0 0 0 1px var(--line)}
+nav{display:flex;gap:4px;align-self:stretch}
+nav button{border:0;background:none;padding:0 12px;cursor:pointer;color:var(--mut);font-weight:700;position:relative}
+nav button:hover{color:var(--ink)}
+nav button.on{color:var(--ink)}
+nav button.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--ink);border-radius:2px}
 .spacer{flex:1}
-.pill{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:7px}
-.pill .dot{width:9px;height:9px;border-radius:50%;background:var(--mut)}
-.pill.run .dot{background:var(--ok);box-shadow:0 0 0 4px rgba(22,163,74,.18)}
-.pill.err .dot{background:var(--warn)}
-.btn{border:1px solid var(--line);background:var(--card);padding:8px 14px;border-radius:9px;cursor:pointer;font-weight:600}
-.btn:hover{border-color:var(--mut)}
-.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}
-.btn.big{padding:10px 22px;font-size:16px}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+.status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);white-space:nowrap}
+.status .dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.status.run .dot{background:var(--green);animation:pulse 2s ease-in-out infinite}
+.status.err{color:var(--red)}.status.err .dot{background:var(--red)}
+.status small{font-size:12px;color:var(--faint)}
+@keyframes pulse{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--green) 20%,transparent)}}
+
+/* ---------- кнопки */
+.btn{border:1px solid var(--line);background:var(--card);height:40px;padding:0 16px;border-radius:var(--r-sm);cursor:pointer;
+  font-weight:700;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover{border-color:var(--faint)}
+.btn.ink{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.btn.ink:hover{opacity:.88}
+.btn.quiet{border-color:transparent;background:none;color:var(--mut)}
+.btn.quiet:hover{color:var(--ink);background:var(--soft)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+#startStop{min-width:150px;justify-content:center}
+#startStop.stop{background:var(--card);color:var(--ink);border-color:var(--line)}
+#startStop svg{width:12px;height:12px}
+
+main{max-width:1280px;margin:0 auto;padding:28px 24px 72px}
 section{display:none}section.on{display:block}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
-h2{font-size:18px;margin:0 0 4px}.hint{color:var(--mut);font-size:14px;margin:0 0 14px}
-.muted{color:var(--mut);font-size:13px}
-/* Зал */
-.hall{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:16px;align-items:start}
-@media (max-width:900px){.hall{grid-template-columns:1fr}}
-.video{background:#0e0e0d;border-radius:14px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#9a9992;text-align:center;padding:0}
+
+/* ---------- Зал */
+.hall{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:28px;align-items:start}
+@media (max-width:1000px){.hall{grid-template-columns:1fr;gap:20px}.queue{order:-1}}
+.video{background:#0d0e11;border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .video img{width:100%;height:100%;object-fit:contain;display:block}
-.video .ph{padding:30px;max-width:420px}
-.video .ph b{display:block;color:#ecebe6;font-size:18px;margin-bottom:6px}
-.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:12px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.kpi b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.kpi span{color:var(--mut);font-size:13px}
-.kpi.warn{border-color:var(--warn)}.kpi.warn b{color:var(--warn)}
-.tables{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
-.t{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-height:108px}
-.t .name{display:flex;justify-content:space-between;align-items:center;font-weight:700}
-.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--mut)}
-.t.busy .badge{background:var(--busy);color:var(--card)}
-.t.alert{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset}.t.alert .badge{background:var(--warn);color:#fff}
-.big{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
-.line{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
-.line.warn{color:var(--warn);font-weight:600}.line.staff{color:var(--staff);font-weight:600}
-/* Настройка */
-.steps{display:grid;gap:16px}
-.step-h{display:flex;align-items:baseline;gap:10px}.num{width:26px;height:26px;border-radius:50%;background:var(--fg);color:var(--bg);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
-.seg{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.seg button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;cursor:pointer;text-align:left;min-width:190px}
-.seg button b{display:block}.seg button span{color:var(--mut);font-size:12px}
-.seg button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
-.row input[type=text],.row select,.row input[type=number],.row input[type=date],.row input[type=time]{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:8px 10px}
-.row input[type=text]{min-width:min(520px,100%)}
-.canvas-wrap{position:relative;border-radius:12px;overflow:hidden;background:#0e0e0d;min-height:120px}
-canvas{display:block;width:100%;cursor:crosshair}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
-.chip{background:var(--soft);border-radius:99px;padding:4px 6px 4px 12px;font-size:13px;display:flex;align-items:center;gap:4px}
-.chip button{border:0;background:none;cursor:pointer;color:var(--mut);font-size:15px;line-height:1;padding:0 4px}
-.ok{color:var(--ok);font-weight:600}
-/* Отчёты */
-iframe{width:100%;height:1400px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
-.toast.on{opacity:1}.toast.bad{background:var(--warn);color:#fff}
+.video .ph{padding:32px;max-width:440px;text-align:center;color:#a0a3ad}
+.video .ph h3{color:#f1f1f4;font-size:20px;margin-bottom:8px}
+.video .ph .btn{margin-top:18px}
+.summary{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:16px;align-items:baseline}
+.summary div{display:flex;align-items:baseline;gap:8px}
+.summary b{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.summary span{color:var(--mut);font-size:14px}
+.src{margin-top:10px;font-size:13px;color:var(--faint)}
+
+.queue{background:var(--card);border-radius:var(--r-lg);padding:22px 8px 10px;box-shadow:0 0 0 1px var(--line)}
+.queue-h{padding:0 14px 14px;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.queue-h h2{font-size:24px}
+.queue-h span{font-size:13px;color:var(--mut)}
+.trow{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;padding:12px 14px;border-radius:var(--r-md)}
+.trow + .trow{margin-top:2px}
+.tno{width:40px;height:40px;border-radius:50%;background:var(--soft);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px}
+.tmain{min-width:0}
+.tmain b{display:block;font-weight:800;font-size:16px;letter-spacing:-.01em}
+.tmain span{display:block;color:var(--mut);font-size:13.5px;line-height:1.35;margin-top:1px}
+.tstat{font-weight:800;font-size:15px;color:var(--mut);text-align:right;white-space:nowrap}
+.trow.alert{background:var(--red-soft)}
+.trow.alert .tno{background:var(--red);color:#fff}
+.trow.alert .tmain span{color:var(--red)}
+.trow.alert .tstat{background:var(--red);color:#fff;font-size:20px;padding:4px 12px;border-radius:99px}
+.trow.staff .tno{background:var(--amber-soft);color:var(--amber)}
+.trow.staff .tstat{color:var(--amber)}
+.trow.wait .tstat{color:var(--ink)}
+.free{padding:12px 14px 8px;margin-top:6px;border-top:1px solid var(--line);font-size:13.5px;color:var(--mut)}
+.free b{color:var(--ink);font-weight:700}
+.empty{padding:6px 14px 16px;color:var(--mut);font-size:14px}
+
+/* ---------- Настройка: три шага по порядку */
+.setup{max-width:960px}
+.setup > header{position:static;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;margin-bottom:28px}
+.setup > header h1{font-size:30px}
+.setup > header p{color:var(--mut);margin-top:6px}
+.step{display:grid;grid-template-columns:36px 1fr;gap:0 18px;position:relative;padding-bottom:40px}
+.step:not(:last-child)::before{content:"";position:absolute;left:17px;top:44px;bottom:8px;width:2px;background:var(--line)}
+.step .num{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-weight:800}
+.step.done .num{background:var(--green);color:#fff}
+.step h2{font-size:20px;line-height:36px}
+.step .hint{color:var(--mut);margin:2px 0 16px;max-width:68ch}
+.step-body{grid-column:2}
+
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}
+@media (max-width:700px){.choices{grid-template-columns:1fr}}
+.choices button{border:1px solid var(--line);background:var(--card);border-radius:var(--r-md);padding:14px 16px;cursor:pointer;text-align:left;display:grid;gap:2px}
+.choices button b{font-weight:800}
+.choices button span{color:var(--mut);font-size:13px}
+.choices button:hover{border-color:var(--faint)}
+.choices button.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink) inset}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.field input[type=text],.field select,.field input[type=number],.field input[type=date],.field input[type=time]{
+  height:40px;border:1px solid var(--line);background:var(--card);border-radius:var(--r-sm);padding:0 12px}
+.field input[type=text]{flex:1;min-width:min(420px,100%)}
+.field input:focus,.field select:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 1px var(--ink) inset}
+.note{font-size:13px;color:var(--mut)}
+
+.draw{background:#0d0e11;border-radius:var(--r-lg);overflow:hidden}
+.draw-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px;background:#1a1b20}
+.draw-tools .btn{height:34px;padding:0 12px;font-size:14px;background:#2b2d34;border-color:#2b2d34;color:#f1f1f4}
+.draw-tools .btn:hover{border-color:#70737d}
+.draw-tools .btn.ink{background:#fff;border-color:#fff;color:#16171c}
+.draw-tools .sep{width:1px;height:20px;background:#3a3c44;margin:0 4px}
+.draw-tools .msg{color:#a0a3ad;font-size:13px;margin-left:6px}
+canvas{display:block;width:100%;cursor:crosshair;min-height:120px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.chip{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:99px;padding:4px 4px 4px 10px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:7px}
+.chip i{width:10px;height:10px;border-radius:50%}
+.chip button{border:0;background:none;cursor:pointer;color:var(--faint);font-size:17px;line-height:1;width:24px;height:24px;border-radius:50%}
+.chip button:hover{background:var(--soft);color:var(--ink)}
+.saved{color:var(--green);font-weight:700;font-size:14px}
+.params{display:grid;gap:4px}
+.params .field{justify-content:space-between;padding:12px 0;margin:0;border-bottom:1px solid var(--line)}
+.params .field:last-of-type{border-bottom:0}
+.params label{font-weight:700}
+.params .note{display:block;font-weight:500}
+
+/* ---------- Отчёты */
+.rbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}
+.rbar h1{font-size:30px;margin-right:12px}
+.rbar .field{margin:0}
+#rTo{flex:none;min-width:0;width:96px}
+.rbar .group{display:flex;flex:none;background:var(--soft);border-radius:var(--r-sm);padding:3px}
+.rbar .group button{border:0;background:none;height:34px;padding:0 14px;border-radius:6px;font-weight:700;cursor:pointer;color:var(--mut)}
+.rbar .group button.on{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);background:var(--card);box-shadow:0 0 0 1px var(--line)}
+
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,12px);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:var(--r-md);
+  font-size:14px;font-weight:600;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}.toast.bad{background:var(--red);color:#fff}
+
+@media (max-width:700px){
+  .bar{gap:14px;padding:0 14px;height:auto;flex-wrap:wrap;padding-top:10px}
+  nav{order:3;width:100%;height:44px}
+  .status{display:none}
+  main{padding:20px 14px 60px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <header><div class="bar">
-  <div class="logo"><i></i>Table Vision</div>
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M43.1 14.2A21 21 0 1 1 19.1 15.5" fill="none" stroke="#16171c" stroke-width="5" stroke-linecap="round"/>
+      <path d="M24.6 11.1L22.5 19.8L15.7 11.1Z" fill="#16171c" stroke="#16171c" stroke-width="1.5" stroke-linejoin="round"/><circle cx="32" cy="32" r="9" fill="#e3262b"/></svg>
+    Turnly
+  </div>
   <nav>
     <button data-tab="hall" class="on">Зал</button>
     <button data-tab="setup">Настройка</button>
     <button data-tab="reports">Отчёты</button>
   </nav>
   <div class="spacer"></div>
-  <div class="pill" id="pill"><span class="dot"></span><span id="pillText">…</span></div>
-  <button class="btn primary big" id="startStop">Старт</button>
+  <div class="status" id="pill"><span class="dot"></span><span id="pillText">…</span></div>
+  <button class="btn ink" id="startStop">Запустить</button>
 </div></header>
 
 <main>
@@ -93,102 +193,127 @@ iframe{width:100%;height:1400px;border:1px solid var(--line);border-radius:14px;
 <section id="tab-hall" class="on">
   <div class="hall">
     <div>
-      <div class="video" id="video"><div class="ph"><b>Анализ не запущен</b>Нажмите «Старт» справа вверху.
-        Если это первый запуск — сначала откройте «Настройка» и обведите столы.</div></div>
-      <p class="muted" id="srcLine"></p>
+      <div class="video" id="video"></div>
+      <div class="summary" id="kpis"></div>
+      <p class="src" id="srcLine"></p>
     </div>
-    <div>
-      <div class="kpis" id="kpis"></div>
-      <div class="tables" id="tables"></div>
-    </div>
+    <aside class="queue" aria-live="polite">
+      <div class="queue-h"><h2>Кто ждёт</h2><span id="queueNote"></span></div>
+      <div id="tables"></div>
+    </aside>
   </div>
 </section>
 
 <!-- ============================== НАСТРОЙКА -->
 <section id="tab-setup">
-  <div class="steps">
-    <div class="card">
-      <div class="step-h"><span class="num">1</span><h2>Откуда видео</h2></div>
-      <p class="hint">Камера в кафе, камера этого компьютера или готовое видео для проверки.</p>
-      <div class="seg" id="srcType">
-        <button data-type="webcam"><b>Камера компьютера</b><span>встроенная или подключённая</span></button>
-        <button data-type="file"><b>Видеофайл</b><span>проверить на записи</span></button>
-        <button data-type="url"><b>IP-камера</b><span>камера в кафе, адрес rtsp://…</span></button>
+  <div class="setup">
+    <header><h1>Настройка</h1><p>Три шага, один раз. Потом достаточно нажимать «Запустить».</p></header>
+
+    <div class="step" id="step1">
+      <span class="num">1</span><h2>Откуда видео</h2>
+      <div class="step-body">
+        <p class="hint">Камера в кафе, камера этого компьютера или запись, чтобы проверить, как всё работает.</p>
+        <div class="choices" id="srcType">
+          <button data-type="url"><b>Камера в кафе</b><span>IP-камера, адрес rtsp://…</span></button>
+          <button data-type="webcam"><b>Камера компьютера</b><span>встроенная или подключённая</span></button>
+          <button data-type="file"><b>Видеозапись</b><span>проверить на готовом видео</span></button>
+        </div>
+        <div id="src-webcam" hidden>
+          <div class="field">
+            <select id="webcamNum">
+              <option value="0">Камера 1, обычно встроенная</option>
+              <option value="1">Камера 2, iPhone или внешняя</option>
+              <option value="2">Камера 3</option>
+            </select>
+          </div>
+          <p class="note">В первый раз Mac спросит разрешение на камеру. Разрешите.</p>
+        </div>
+        <div id="src-file" hidden>
+          <div class="field"><select id="videoList"></select>
+            <label class="btn">Загрузить видео<input type="file" id="upload" accept="video/*" hidden></label>
+            <span class="note" id="uploadMsg"></span></div>
+          <p class="note">Запись идёт в обычном темпе, как будто это живая камера.</p>
+        </div>
+        <div id="src-url" hidden>
+          <div class="field"><input type="text" id="camUrl" placeholder="rtsp://логин:пароль@192.168.1.10:554/stream1" spellcheck="false"></div>
+          <p class="note">Адрес есть в настройках или инструкции камеры, ищите «RTSP». Компьютер и камера должны быть в одной сети.</p>
+        </div>
+        <div class="field" style="margin-top:16px"><button class="btn ink" id="saveSrc">Сохранить и показать кадр</button></div>
       </div>
-      <div id="src-webcam" class="row" hidden>
-        <select id="webcamNum">
-          <option value="0">Камера 1 (обычно встроенная)</option>
-          <option value="1">Камера 2 (iPhone / внешняя)</option>
-          <option value="2">Камера 3</option>
-        </select>
-        <span class="muted">Первый раз Mac спросит разрешение на камеру — разрешите.</span>
-      </div>
-      <div id="src-file" hidden>
-        <div class="row"><select id="videoList"></select>
-          <label class="btn">Загрузить видео…<input type="file" id="upload" accept="video/*" hidden></label>
-          <span class="muted" id="uploadMsg"></span></div>
-        <p class="muted">Видео проигрывается в реальном темпе, как будто это камера.</p>
-      </div>
-      <div id="src-url" hidden>
-        <div class="row"><input type="text" id="camUrl" placeholder="rtsp://логин:пароль@192.168.1.10:554/stream1"></div>
-        <p class="muted">Адрес есть в настройках или инструкции камеры (ищите «RTSP»). Компьютер должен быть в той же сети, что и камера.</p>
-      </div>
-      <div class="row"><button class="btn primary" id="saveSrc">Сохранить и показать кадр</button></div>
     </div>
 
-    <div class="card">
-      <div class="step-h"><span class="num">2</span><h2>Обведите столы</h2></div>
-      <p class="hint">Кликайте по углам вокруг стола <b>вместе со стульями</b>, затем «Стол готов» (или Enter).
-        Так для каждого стола. Можно нажать «Найти автоматически».</p>
-      <div class="row">
-        <button class="btn" id="zDone">Стол готов</button>
-        <button class="btn" id="zUndo">Отменить точку</button>
-        <button class="btn" id="zClear">Очистить всё</button>
-        <button class="btn" id="zFresh">Другой кадр</button>
-        <button class="btn" id="zAuto">Найти автоматически</button>
-        <span class="muted" id="autoMsg"></span>
+    <div class="step" id="step2">
+      <span class="num">2</span><h2>Обведите столы</h2>
+      <div class="step-body">
+        <p class="hint">Кликайте по углам вокруг стола вместе со стульями, затем «Стол готов» или Enter. Так для каждого стола.
+          Можно попросить Turnly найти столы самому и потом поправить.</p>
+        <div class="draw">
+          <div class="draw-tools">
+            <button class="btn ink" id="zDone">Стол готов</button>
+            <button class="btn" id="zUndo">Убрать точку</button>
+            <span class="sep"></span>
+            <button class="btn" id="zAuto">Найти столы сами</button>
+            <button class="btn" id="zFresh">Другой кадр</button>
+            <button class="btn" id="zClear">Стереть все</button>
+            <span class="msg" id="autoMsg"></span>
+          </div>
+          <canvas id="cv"></canvas>
+        </div>
+        <div class="chips" id="chips"></div>
+        <div class="field"><button class="btn ink" id="zSave">Сохранить столы</button><span id="zMsg" class="note"></span></div>
       </div>
-      <div class="canvas-wrap"><canvas id="cv"></canvas></div>
-      <div class="chips" id="chips"></div>
-      <div class="row"><button class="btn primary" id="zSave">Сохранить столы</button><span id="zMsg" class="muted"></span></div>
     </div>
 
-    <div class="card">
-      <div class="step-h"><span class="num">3</span><h2>Параметры</h2></div>
-      <div class="row">Подсвечивать стол, если к гостям не подходили дольше
-        <input type="number" id="alertMin" min="0.5" max="120" step="0.5" style="width:80px"> мин</div>
-      <div class="row">Модель распознавания <select id="model"></select>
-        <span class="muted">«быстрее» — если анализ тормозит (при первом выборе скачается из интернета)</span></div>
-      <div class="row">Кадров в секунду <select id="fps"><option>3</option><option>5</option><option>8</option><option>10</option></select></div>
-      <div class="row"><button class="btn primary" id="saveParams">Сохранить параметры</button></div>
+    <div class="step" id="step3">
+      <span class="num">3</span><h2>Когда подсвечивать стол</h2>
+      <div class="step-body">
+        <div class="params">
+          <div class="field">
+            <div><label for="alertMin">Гости ждут официанта дольше</label><span class="note">стол станет красным в списке «Кто ждёт»</span></div>
+            <div><input type="number" id="alertMin" min="0.5" max="120" step="0.5" style="width:84px"> мин</div>
+          </div>
+          <div class="field">
+            <div><label for="model">Точность распознавания</label><span class="note">если видео тормозит, выберите «быстрее». В первый раз модель скачается из интернета</span></div>
+            <select id="model"></select>
+          </div>
+          <div class="field">
+            <div><label for="fps">Кадров в секунду</label><span class="note">чем больше, тем точнее, но и нагрузка на компьютер выше</span></div>
+            <select id="fps"><option>3</option><option>5</option><option>8</option><option>10</option></select>
+          </div>
+        </div>
+        <div class="field" style="margin-top:12px"><button class="btn ink" id="saveParams">Сохранить</button></div>
+      </div>
     </div>
   </div>
 </section>
 
 <!-- ============================== ОТЧЁТЫ -->
 <section id="tab-reports">
-  <div class="card" style="margin-bottom:14px">
-    <div class="row">
-      <button class="btn" id="rToday">Сегодня</button>
-      <button class="btn" id="rYesterday">Вчера</button>
-      <span class="muted">или</span>
-      день <input type="date" id="rDate">
-      с <input type="time" id="rFrom" value="00:00">
-      до <input type="time" id="rTo">
-      <button class="btn primary" id="rShow">Показать</button>
+  <div class="rbar">
+    <h1>Отчёты</h1>
+    <div class="group"><button id="rToday" class="on">Сегодня</button><button id="rYesterday">Вчера</button></div>
+    <div class="field">
+      <input type="date" id="rDate" aria-label="День">
+      <span class="mut">с</span><input type="time" id="rFrom" value="00:00" aria-label="С">
+      <span class="mut">до</span><input type="text" id="rTo" aria-label="До" placeholder="сейчас" inputmode="numeric" maxlength="5" style="width:96px" spellcheck="false">
+      <button class="btn ink" id="rShow">Показать</button>
     </div>
-    <p class="muted">Пустое «до» — до текущего момента. Смена через полночь: например с 18:00 до 02:00.</p>
   </div>
+  <p class="note" style="margin:-8px 0 16px">Если «до» не заполнено, отчёт идёт до этой минуты. Смена через полночь: с 18:00 до 02:00.</p>
   <iframe id="report" title="Отчёт за смену"></iframe>
 </section>
 </main>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
   return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
+const mins = s => { const m = Math.round(s / 60); return m < 1 ? "меньше минуты" : m + " мин"; };
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100;
+  return n + " " + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many); };
+const guests = n => plural(n, "гость", "гостя", "гостей");
 let S = null;              // последний /api/status
 let setupLoaded = false;
 
@@ -208,72 +333,93 @@ async function api(path, body, raw) {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(name) {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
-  document.querySelectorAll("section").forEach(x => x.classList.toggle("on", x.id === "tab-" + name));
+  document.querySelectorAll("main > section").forEach(x => x.classList.toggle("on", x.id === "tab-" + name));
   if (name === "setup" && !setupLoaded) loadSetup();
+  if (name === "setup") requestAnimationFrame(draw);
   if (name === "reports" && !$("report").src) showReport(today());
 }
 
 // ------------------------------------------------------------ статус и «Зал»
-const PHASE = {idle: "остановлено", starting: "запускаю…", running: "идёт анализ", stopping: "останавливаю…",
-  finished: "видео закончилось", error: "ошибка"};
-let videoOn = false;
+const PHASE = {idle: "Остановлено", starting: "Запускаю", running: "Идёт анализ", stopping: "Останавливаю",
+  finished: "Видео закончилось", error: "Ошибка"};
+let videoOn = null;
+const hasZones = () => !!(S && S.zones && Object.keys(S.zones.zones || {}).length);
 
 async function poll() {
   try {
     S = await (await fetch("/api/status", {cache: "no-store"})).json();
-  } catch (e) { $("pillText").textContent = "нет связи с программой"; $("pill").className = "pill err"; return; }
+  } catch (e) { $("pillText").textContent = "Нет связи с программой"; $("pill").className = "status err"; return; }
   const running = ["starting", "running", "stopping"].includes(S.phase);
-  $("pill").className = "pill" + (S.phase === "running" ? " run" : S.phase === "error" ? " err" : "");
-  let txt = PHASE[S.phase] || S.phase;
-  if (S.message) txt += " — " + S.message;
-  if (S.phase === "running" && S.state && !S.state.stopped) txt += ` · ${S.state.fps} к/с`;
-  $("pillText").textContent = txt;
+  $("pill").className = "status" + (S.phase === "running" ? " run" : S.phase === "error" ? " err" : "");
+  const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+  let txt = S.phase === "error" ? "Ошибка: " + esc(S.message || "") : esc(S.message ? cap(S.message) : PHASE[S.phase] || S.phase);
+  if (S.phase === "running" && S.state && !S.state.stopped) txt += ` <small>${S.state.fps} кадр/с</small>`;
+  $("pillText").innerHTML = txt;
   const btn = $("startStop");
-  btn.textContent = running ? "Стоп" : "Старт";
-  btn.classList.toggle("primary", !running);
-  btn.disabled = S.phase === "stopping" || (!running && !(S.zones && Object.keys(S.zones.zones || {}).length));
+  btn.textContent = running ? "Остановить" : "Запустить";
+  btn.classList.toggle("ink", !running); btn.classList.toggle("stop", running);
+  btn.disabled = S.phase === "stopping" || (!running && !hasZones());
   btn.title = btn.disabled && !running ? "Сначала обведите столы на вкладке «Настройка»" : "";
   const src = S.config.source;
-  $("srcLine").textContent = "Источник: " + ({webcam: "камера компьютера №" + (+src.value + 1), file: "видео " + src.value,
-    url: "IP-камера"}[src.type]) + (S.zones ? ` · столов: ${Object.keys(S.zones.zones).length}` : " · столы не размечены");
+  $("srcLine").textContent = ({webcam: "Камера компьютера №" + (+src.value + 1), file: "Запись " + src.value,
+    url: "Камера в кафе"}[src.type]) + (hasZones() ? `, столов размечено: ${Object.keys(S.zones.zones).length}` : ", столы не размечены");
   setVideo(S.phase === "running" || S.phase === "starting");
   renderHall();
-  if (S.auto && S.auto.status === "running") $("autoMsg").textContent = S.auto.message || "ищу…";
+  markSteps();
+  if (S.auto && S.auto.status === "running") $("autoMsg").textContent = S.auto.message || "ищу столы…";
   if (S.auto && autoWaiting && S.auto.status !== "running") autoDone(S.auto);
 }
 
 function setVideo(on) {
-  if (on === videoOn) return;
-  videoOn = on;
-  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="видео с разметкой">` :
-    `<div class="ph"><b>${S && S.phase === "finished" ? "Видео закончилось" : "Анализ не запущен"}</b>Нажмите «Старт» справа вверху.
-     Если это первый запуск — сначала откройте «Настройка» и обведите столы.</div>`;
+  const key = on ? "on" : (S.phase === "finished" ? "fin" : hasZones() ? "ready" : "new");
+  if (key === videoOn) return;
+  videoOn = key;
+  const ph = {
+    fin: ["Видео закончилось", "Запустите ещё раз или выберите другой источник в настройке.", ""],
+    ready: ["Анализ не запущен", "Нажмите «Запустить», и здесь появится видео со столами.", '<button class="btn" onclick="$(\'startStop\').click()">Запустить</button>'],
+    new: ["Сначала настройка", "Выберите камеру и обведите столы. Это займёт пару минут.", '<button class="btn" onclick="showTab(\'setup\')">Открыть настройку</button>'],
+  }[key];
+  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="Видео зала с разметкой столов">` :
+    `<div class="ph"><h3>${ph[0]}</h3><p>${ph[1]}</p>${ph[2]}</div>`;
 }
+
+const tableNo = name => { const m = String(name).match(/\d+/); return m ? m[0] : String(name).trim().slice(0, 1).toUpperCase(); };
 
 function renderHall() {
   const st = S.state;
-  if (!st || !st.tables) { $("kpis").innerHTML = ""; $("tables").innerHTML = '<p class="muted">Здесь появятся столы после запуска.</p>'; return; }
-  const busy = st.tables.filter(t => t.busy);
-  const waiting = busy.filter(t => t.waiting_s !== null && t.waiting_s >= st.alert_wait_s);
+  if (!st || !st.tables) {
+    $("kpis").innerHTML = ""; $("queueNote").textContent = "";
+    $("tables").innerHTML = '<p class="empty">После запуска здесь будут столы: сверху те, к кому пора подойти.</p>';
+    return;
+  }
+  const limit = st.alert_wait_s;
+  const busy = st.tables.filter(t => t.busy), free = st.tables.filter(t => !t.busy);
+  const rank = t => t.waiting_s !== null && t.waiting_s >= limit ? 0 : t.staff_here ? 1 : t.waiting_s !== null ? 2 : 3;
+  const key = t => t.waiting_s ?? -(t.last_visit_ago_s ?? 0);
+  busy.sort((a, b) => rank(a) - rank(b) || key(b) - key(a));
+  const late = busy.filter(t => rank(t) === 0).length;
+
   $("kpis").innerHTML = [
-    [`${busy.length}/${st.tables.length}`, "столов занято"],
-    [busy.reduce((a, t) => a + t.guests, 0), "гостей сейчас"],
-    [waiting.length, "долго ждут официанта", waiting.length > 0],
-    [st.sessions_closed, "посадок завершено"],
-  ].map(([v, l, w]) => `<div class="kpi${w ? " warn" : ""}"><b>${v}</b><span>${l}</span></div>`).join("");
-  $("tables").innerHTML = st.tables.map(t => {
-    const alert = t.waiting_s !== null && t.waiting_s >= st.alert_wait_s;
-    let body;
-    if (!t.busy) body = '<div class="line">свободен</div>';
-    else body = (t.guests ? `<div class="big">${t.guests} <span class="line">гост.</span></div>` :
-      '<div class="big">— <span class="line">гостей сейчас не видно</span></div>') + `
-      <div class="line">сидят ${mmss(t.elapsed_s)} · подходов ${t.visits}</div>` +
-      (t.staff_here ? '<div class="line staff">персонал у стола</div>' :
-       t.waiting_s !== null ? `<div class="line${alert ? " warn" : ""}">ждут без подхода ${mmss(t.waiting_s)}</div>` :
-       `<div class="line">подходили ${mmss(t.last_visit_ago_s)} назад</div>`);
-    return `<div class="t${t.busy ? " busy" : ""}${alert ? " alert" : ""}"><div class="name">${esc(t.name)}
-      <span class="badge">${alert ? "ждут!" : t.busy ? "занят" : "свободен"}</span></div>${body}</div>`;
+    [`${busy.length} из ${st.tables.length}`, "столов занято"],
+    [busy.reduce((a, t) => a + t.guests, 0), "гостей в зале"],
+    [st.sessions_closed, "посадок за смену"],
+  ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
+  $("queueNote").textContent = late ? `ждут дольше ${mins(limit)}: ${late}` : busy.length ? `больше ${mins(limit)} никто не ждёт` : "";
+
+  const rows = busy.map(t => {
+    const r = rank(t);
+    const who = t.guests ? guests(t.guests) : "гостей не видно";
+    let cls = "", line, stat;
+    if (r === 0)      { cls = "alert"; line = `${who}, к ним не подходили`; stat = mmss(t.waiting_s); }
+    else if (r === 1) { cls = "staff"; line = who; stat = "официант у стола"; }
+    else if (r === 2) { cls = "wait";  line = `${who}, ждут официанта`; stat = mmss(t.waiting_s); }
+    else { const ago = t.last_visit_ago_s < 60 ? "только что" : mins(t.last_visit_ago_s) + " назад";
+           line = `${who}, официант был ${ago}`; stat = ""; }
+    return `<div class="trow ${cls}"><span class="tno">${esc(tableNo(t.name))}</span>
+      <div class="tmain"><b>${esc(t.name)}</b><span>${line}</span></div><span class="tstat">${stat}</span></div>`;
   }).join("");
+  const freeLine = free.length ? `<p class="free">Свободны: <b>${free.map(t => esc(t.name)).join(", ")}</b></p>` : "";
+  $("tables").innerHTML = (rows || '<p class="empty">Все столы свободны.</p>') + (rows ? freeLine : "");
 }
 
 $("startStop").onclick = async () => {
@@ -292,7 +438,11 @@ function pickType(t) {
 }
 function fillVideos(list, selected) {
   $("videoList").innerHTML = list.map(v => `<option${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("")
-    || "<option disabled>нет видео — загрузите</option>";
+    || "<option disabled>записей нет, загрузите видео</option>";
+}
+function markSteps() {
+  $("step1").classList.toggle("done", !!S.config.source.value);
+  $("step2").classList.toggle("done", hasZones());
 }
 async function loadSetup() {
   if (!S) await poll();
@@ -346,7 +496,7 @@ function loadFrame(fresh) {
   im.src = `/api/snapshot.jpg?fresh=${fresh ? 1 : 0}&t=${Date.now()}`;
 }
 function draw() {
-  if (!img) return;
+  if (!img || !cv.parentElement.clientWidth) return;
   const w = cv.parentElement.clientWidth;
   scale = w / img.naturalWidth;
   cv.width = w * devicePixelRatio; cv.height = img.naturalHeight * scale * devicePixelRatio;
@@ -359,19 +509,19 @@ function draw() {
     ctx.beginPath(); poly.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
     ctx.fillStyle = c + "33"; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.stroke();
     const [x0, y0] = poly.reduce(([a, b], [x, y]) => [Math.min(a, x), Math.min(b, y)], [1e9, 1e9]);
-    ctx.font = `bold ${16 / scale}px sans-serif`;
-    const tw = ctx.measureText(name).width;
-    ctx.fillStyle = "rgba(0,0,0,.7)"; ctx.fillRect(x0, y0, tw + 12 / scale, 24 / scale);
-    ctx.fillStyle = c; ctx.fillText(name, x0 + 6 / scale, y0 + 17 / scale);
+    ctx.font = `800 ${15 / scale}px Manrope, sans-serif`;
+    const tw = ctx.measureText(name).width, pad = 8 / scale, h = 24 / scale;
+    ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x0, y0, tw + 2 * pad, h, 6 / scale); ctx.fill();
+    ctx.fillStyle = "#16171c"; ctx.fillText(name, x0 + pad, y0 + 17 / scale);
   });
   if (cur.length) {
     ctx.beginPath(); cur.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
     ctx.strokeStyle = "#fff"; ctx.lineWidth = lw; ctx.setLineDash([8 / scale, 6 / scale]); ctx.stroke(); ctx.setLineDash([]);
     cur.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 5 / scale, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); });
   }
-  $("chips").innerHTML = Object.keys(zones).map(n =>
-    `<span class="chip">${esc(n)}<button title="удалить" data-del="${esc(n)}">×</button></span>`).join("") ||
-    '<span class="muted">Столов пока нет.</span>';
+  $("chips").innerHTML = Object.keys(zones).map((n, i) =>
+    `<span class="chip"><i style="background:${COLORS[i % COLORS.length]}"></i>${esc(n)}<button title="Удалить ${esc(n)}" aria-label="Удалить ${esc(n)}" data-del="${esc(n)}">×</button></span>`).join("") ||
+    '<span class="note">Столов пока нет. Кликните по первому углу стола на кадре.</span>';
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { delete zones[b.dataset.del]; draw(); });
 }
 window.addEventListener("resize", draw);
@@ -388,10 +538,10 @@ function finishTable() {
 }
 $("zDone").onclick = finishTable;
 $("zUndo").onclick = () => { cur.pop(); draw(); };
-$("zClear").onclick = () => { if (confirm("Удалить все столы?")) { zones = {}; cur = []; draw(); } };
+$("zClear").onclick = () => { if (confirm("Стереть все столы на кадре?")) { zones = {}; cur = []; draw(); } };
 $("zFresh").onclick = () => loadFrame(true);
 document.addEventListener("keydown", e => {
-  if (!$("tab-setup").classList.contains("on") || e.target.tagName === "INPUT") return;
+  if (!$("tab-setup").classList.contains("on") || ["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) return;
   if (e.key === "Enter") finishTable();
   if (e.key === "Backspace" || (e.key === "z" && (e.metaKey || e.ctrlKey))) { cur.pop(); draw(); }
 });
@@ -400,7 +550,7 @@ $("zSave").onclick = async () => {
   if (!Object.keys(zones).length) return toast("Обведите хотя бы один стол", true);
   try {
     await api("/api/zones", {zones, size: img ? [img.naturalWidth, img.naturalHeight] : null});
-    $("zMsg").innerHTML = '<span class="ok">Сохранено. Можно нажимать «Старт».</span>';
+    $("zMsg").innerHTML = '<span class="saved">Столы сохранены. Можно нажимать «Запустить».</span>';
     poll();
   } catch (e) { toast(e.message, true); }
 };
@@ -422,7 +572,7 @@ function autoDone(a) {
 $("saveParams").onclick = async () => {
   try {
     await api("/api/config", {alert_min: +$("alertMin").value, model: $("model").value, fps: +$("fps").value});
-    toast("Сохранено. Новые параметры — со следующего «Старт».");
+    toast(["starting", "running"].includes(S && S.phase) ? "Сохранено. Заработает после перезапуска анализа" : "Сохранено");
   } catch (e) { toast(e.message, true); }
 };
 
@@ -431,16 +581,26 @@ const pad = n => String(n).padStart(2, "0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = () => ymd(new Date());
 function showReport(date) {
+  const to = $("rTo").value.trim().replace(/^(\d{1,2})[.:,\s]?(\d{2})$/, (_, h, m) => h.padStart(2, "0") + ":" + m);
+  if (to && !/^([01]\d|2[0-3]):[0-5]\d$/.test(to)) return toast("Время «до» пишите как 23:00", true);
+  $("rTo").value = to;
   $("rDate").value = date;
   const q = new URLSearchParams({date: $("rDate").value, from: $("rFrom").value, to: $("rTo").value});
   $("report").src = "/report?" + q;
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const whole = $("rFrom").value === "00:00" && !$("rTo").value;
+  $("rToday").classList.toggle("on", whole && date === today());
+  $("rYesterday").classList.toggle("on", whole && date === ymd(y));
 }
 $("rToday").onclick = () => { $("rFrom").value = "00:00"; $("rTo").value = ""; showReport(today()); };
 $("rYesterday").onclick = () => { const d = new Date(); d.setDate(d.getDate() - 1);
   $("rFrom").value = "00:00"; $("rTo").value = ""; showReport(ymd(d)); };
+// отчёт той же программы — подгоняем высоту рамки под содержимое, чтобы не было второй прокрутки
+$("report").onload = () => { try { const d = $("report").contentDocument;
+  $("report").style.height = d.documentElement.scrollHeight + 2 + "px"; } catch (e) {} };
 $("rShow").onclick = () => showReport($("rDate").value || today());
 
-poll().then(() => { if (!S.zones) showTab("setup"); });
+poll().then(() => { if (!hasZones()) showTab("setup"); });
 setInterval(poll, 1000);
 </script>
 </body>

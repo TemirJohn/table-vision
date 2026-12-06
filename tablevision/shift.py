@@ -106,24 +106,29 @@ def _pct(x):
 
 def render_shift(data: dict, s: dict, title: str = "Отчёт за смену") -> str:
     k = s["kpi"]
-    period = (f"{datetime.fromtimestamp(data['from']).strftime('%d.%m.%Y %H:%M')} – "
-              f"{datetime.fromtimestamp(data['to']).strftime('%d.%m.%Y %H:%M')}")
+    d0, d1 = datetime.fromtimestamp(data["from"]), datetime.fromtimestamp(data["to"])
+    period = (f"{d0:%d.%m.%Y}, {d0:%H:%M}–{d1:%H:%M}" if d0.date() == d1.date()
+              else f"{d0:%d.%m.%Y %H:%M} – {d1:%d.%m.%Y %H:%M}")
     alert_min = s["alert_wait_s"] / 60
 
-    def card(v, label, note="", warn=False):
-        return (f'<div class="card{" warn" if warn else ""}"><div class="v">{v}</div><div class="l">{label}</div>'
-                f'{f"<div class=n>{note}</div>" if note else ""}</div>')
+    am = f"{alert_min:g}".replace(".", ",")
 
-    cards = "".join([
-        card(k["sessions"], "посадок", f"гостей: {k['guests']}"),
-        card(_dur(k["wait_avg"]), "ср. время до первого подхода",
-             f"максимум {_dur(k['wait_max'])}" if k["wait_max"] is not None else "посадок с подходом нет"),
-        card(k["long_wait"], f"ждали дольше {alert_min:g} мин", warn=k["long_wait"] > 0),
-        card(k["never"], f"без единого подхода за {alert_min:g}+ мин", warn=k["never"] > 0),
-        card(_dur(k["stay_avg"]), "ср. время за столом", "только полностью увиденные посадки"),
-        card(_pct(k["busy_avg"]), "средняя загрузка столов"),
-        card(_hours(k["covered_min"]), "камера работала", "есть перерывы" if s["gaps"] else ""),
-    ])
+    def stat(v, label, warn=False):
+        return f'<div class="stat{" warn" if warn else ""}"><b>{v}</b><span>{label}</span></div>'
+
+    if k["wait_avg"] is not None:
+        lead = (f'<div class="lead"><b>{_dur(k["wait_avg"])}</b><p>столько в среднем гости ждали первого подхода '
+                f'официанта. Дольше всех: {_dur(k["wait_max"])}.</p></div>')
+    else:
+        lead = '<div class="lead"><p>За этот период нет посадок, к которым подходил официант.</p></div>'
+    cards = lead + '<div class="stats">' + "".join([
+        stat(k["sessions"], f"посадок, гостей {k['guests']}"),
+        stat(k["long_wait"], f"ждали дольше {am} мин", k["long_wait"] > 0),
+        stat(k["never"], f"без подхода за {am} мин и больше", k["never"] > 0),
+        stat(_dur(k["stay_avg"]), "в среднем за столом"),
+        stat(_pct(k["busy_avg"]), "средняя загрузка столов"),
+        stat(_hours(k["covered_min"]), "камера работала" + (", были перерывы" if s["gaps"] else "")),
+    ]) + "</div>"
 
     # тепловая карта загрузки: строки — столы, столбцы — часы
     if s["hours"]:
@@ -133,8 +138,8 @@ def render_shift(data: dict, s: dict, title: str = "Отчёт за смену")
             cells = ""
             for h in s["hours"]:
                 v = s["busy_by_hour"].get(h, {}).get(z)
-                cells += (f'<td class="hm" style="--a:{v:.2f}" title="{escape(z)} · {_clock(h)} · занят {_pct(v)}">'
-                          f'{_pct(v)}</td>' if v is not None else '<td class="hm none">·</td>')
+                cells += (f'<td class="hm{" dark" if v > .55 else ""}" style="--a:{max(v, .04):.2f}" title="{escape(z)}, {_clock(h)}: занят {_pct(v)}">'
+                          f'{_pct(v)}</td>' if v is not None else '<td class="hm none"></td>')
             rows.append(f"<tr><th class=rowh>{escape(z)}</th>{cells}</tr>")
         waits = "".join(f"<td class=num>{_dur(s['wait_by_hour'][h])}</td>" for h in s["hours"])
         guests = "".join(f"<td class=num>{s['guests_by_hour'][h] or '·'}</td>" for h in s["hours"])
@@ -173,35 +178,46 @@ def render_shift(data: dict, s: dict, title: str = "Отчёт за смену")
 
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)} · {escape(period)}</title>
+<title>{escape(title)}, {escape(period)}</title>
 <style>
-:root{{--bg:#f7f7f5;--fg:#1c1c1a;--mut:#6b6b66;--line:#e4e3de;--card:#fff;--track:#efeeea;--hot:220,38,38;--warn:#d92d20}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#151514;--fg:#ecebe6;--mut:#9a9992;--line:#2c2c2a;--card:#1e1e1c;--track:#262624}}}}
-*{{box-sizing:border-box}}body{{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;background:var(--bg);color:var(--fg)}}
-main{{max-width:1040px;margin:0 auto;padding:32px 20px 60px}}
-h1{{font-size:26px;margin:0 0 4px}}h2{{font-size:17px;margin:34px 0 12px}}.sub{{color:var(--mut);margin:0 0 22px}}
-.cards{{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}}
-.card{{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}}
-.card.warn{{border-color:var(--warn)}}.card.warn .v{{color:var(--warn)}}
-.v{{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums}}.l{{color:var(--mut);font-size:13px}}.n{{color:var(--mut);font-size:11px;margin-top:2px}}
-.panel{{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}}
+@font-face{{font-family:"Manrope";src:url(/static/Manrope.ttf) format("truetype");font-weight:200 800}}
+:root{{--paper:#f3f3f5;--card:#fff;--ink:#16171c;--mut:#6b6e78;--faint:#9a9ca5;--line:#e2e3e8;--soft:#ebebef;--red:#e3262b;--heat:22,23,28}}
+@media (prefers-color-scheme:dark){{:root{{--paper:#101114;--card:#1a1b20;--ink:#f1f1f4;--mut:#a0a3ad;--faint:#70737d;--line:#2b2d34;--soft:#24262c;--heat:241,241,244}}}}
+*{{box-sizing:border-box}}body{{margin:0;font:500 15px/1.5 "Manrope",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--card);color:var(--ink);font-feature-settings:"tnum" 1}}
+main{{max-width:1040px;margin:0 auto;padding:36px 32px 60px}}
+.kicker{{color:var(--mut);font-weight:700;margin:0}}
+h1{{font-size:30px;font-weight:800;letter-spacing:-.02em;margin:2px 0 4px}}
+h2{{font-size:19px;font-weight:800;letter-spacing:-.01em;margin:44px 0 14px}}
+.sub{{color:var(--faint);font-size:13px;margin:0 0 28px}}
+.lead{{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:22px 24px;background:var(--paper);border-radius:20px}}
+.lead b{{font-size:64px;line-height:1;font-weight:800;letter-spacing:-.04em}}
+.lead p{{margin:0;max-width:40ch;color:var(--mut);font-size:16px}}
+.stats{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 28px;margin-top:24px}}
+.stat b{{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em}}
+.stat span{{color:var(--mut);font-size:13.5px}}
+.stat.warn b,.stat.warn span{{color:var(--red)}}
+.panel{{border-top:1px solid var(--line);padding-top:6px}}
 .scroll{{overflow-x:auto}}
-table{{width:100%;border-collapse:collapse;font-size:14px}}th,td{{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}}
-th{{color:var(--mut);font-weight:500;font-size:12px}}.num{{text-align:right;font-variant-numeric:tabular-nums}}.muted{{color:var(--mut);font-size:13px}}
-.heat{{width:auto}}.heat th,.heat td{{text-align:center;border-bottom:0;padding:5px 4px;white-space:nowrap}}.heat .rowh{{text-align:left;color:var(--fg);font-weight:600;font-size:13px;padding-right:12px}}
-.hm{{background:rgba(var(--hot),var(--a));border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums;min-width:52px;border:2px solid var(--card)}}
-.hm.none{{background:var(--track);color:var(--mut)}}
-.heat .sep th,.heat .sep td{{padding-top:14px}}
-.warnrow td{{color:var(--warn)}}.warnrow td b{{color:var(--warn)}}
-.gaps{{margin:0 0 8px;padding-left:20px;font-variant-numeric:tabular-nums}}
-.note{{color:var(--mut);font-size:13px;border-left:3px solid var(--line);padding-left:12px;margin-top:28px}}
+table{{width:100%;border-collapse:collapse;font-size:14px}}th,td{{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}}
+th{{color:var(--mut);font-weight:600;font-size:12.5px}}.num{{text-align:right}}.muted{{color:var(--mut);font-size:13px}}
+.heat{{width:auto;border-spacing:3px;border-collapse:separate}}.heat th,.heat td{{text-align:center;border-bottom:0;padding:6px 4px;white-space:nowrap}}
+.heat .rowh{{text-align:left;color:var(--ink);font-weight:700;font-size:13px;padding-right:14px}}
+.hm{{background:rgba(var(--heat),var(--a));border-radius:6px;font-size:12px;min-width:54px;font-weight:700}}
+.hm.dark{{color:var(--card)}}
+.hm.none{{background:var(--soft)}}
+.heat .sep th,.heat .sep td{{padding-top:16px}}
+.warnrow td,.warnrow td b{{color:var(--red)}}
+.gaps{{margin:8px 0;padding-left:20px}}
+.note{{color:var(--mut);font-size:13px;margin-top:40px;max-width:72ch}}
+@media (max-width:640px){{.stats{{grid-template-columns:repeat(2,minmax(0,1fr))}}.lead b{{font-size:48px}}main{{padding:24px 16px 40px}}}}
 </style></head><body><main>
-<h1>{escape(title)}</h1>
-<p class="sub">{escape(period)} · создан {datetime.now().strftime('%d.%m.%Y %H:%M')}</p>
+<p class="kicker">{escape(title)}</p>
+<h1>{escape(period)}</h1>
+<p class="sub">Собран {datetime.now().strftime('%d.%m.%Y в %H:%M')}</p>
 <div class="cards">{cards}</div>
 <h2>Загрузка столов по часам</h2>
-<div class="panel">{heat}<p class="muted">Доля времени, когда за столом сидели гости. «Ждали подхода» — среднее время
-от посадки до первого подхода персонала для посадок, начавшихся в этот час.</p></div>
+<div class="panel">{heat}<p class="muted">Чем темнее клетка, тем дольше за столом сидели гости в этот час. «Ждали подхода»: сколько в среднем
+прошло от посадки до первого подхода официанта у посадок, начавшихся в этот час.</p></div>
 <h2>По столам</h2>
 <div class="panel"><table><thead><tr><th>Стол</th><th class=num>Посадок</th><th class=num>Гостей</th>
 <th class=num>Загрузка</th><th class=num>Ждали подхода</th><th class=num>Сидели</th><th class=num>Без подхода</th></tr></thead>
@@ -211,7 +227,7 @@ th{{color:var(--mut);font-weight:500;font-size:12px}}.num{{text-align:right;font
 <div class="panel"><table><thead><tr><th>Стол</th><th>Сели</th><th>Ушли</th><th class=num>Сидели</th>
 <th class=num>Гостей</th><th class=num>Подходов</th><th class=num>До 1-го подхода</th><th></th></tr></thead>
 <tbody>{''.join(srows) or '<tr><td colspan=8 class=muted>Посадок нет</td></tr>'}</tbody></table>
-<p class="muted">Красным — ждали первого подхода дольше {alert_min:g} мин или к столу не подошли ни разу.</p></div>
-<p class="note">Гость — человек, неподвижно сидящий у стола. Подход — не-гость, остановившийся у стола с гостями.
-Метрики эвристические, без распознавания лиц; точность нужно проверять ручной разметкой.</p>
+<p class="muted">Красным отмечены посадки, где ждали первого подхода дольше {am} мин или к столу не подошли ни разу.</p></div>
+<p class="note">Гостем Turnly считает человека, который сидит у стола. Подход — когда у стола с гостями остановился кто-то другой.
+Лица не распознаются. Цифры приблизительные: это оценка по видео, а не касса.</p>
 </main></body></html>"""

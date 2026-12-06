@@ -95,7 +95,7 @@ def main():
         nonlocal writer
         if not (a.show or a.record):
             return
-        vis = annotate(frame, an, dets, t)
+        vis = annotate(frame, an, dets, t, a.alert_min * 60)
         if a.record:
             if writer is None:
                 writer = cv2.VideoWriter(a.record, cv2.VideoWriter_fourcc(*"mp4v"), a.fps,

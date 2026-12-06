@@ -1,4 +1,4 @@
-"""Table Vision в браузере: один процесс, всё управление — на странице http://127.0.0.1:8000.
+"""Turnly в браузере: один процесс, всё управление — на странице http://127.0.0.1:8000.
 
 Состояние и данные — в папке live/: config.json (источник, зоны, настройки), tablevision.db, state.json,
 uploads/ (загруженные видео). Логика та же, что у live.py / setup_zones.py / shift_report.py.
@@ -226,7 +226,8 @@ class App:
                 self.runner.request_stop()
 
     def _on_frame(self, frame, an, dets, t) -> None:
-        vis = annotate(frame, an, dets, t)
+        alert = self.runner.opts.alert_wait_s if self.runner else self.cfg["alert_min"] * 60
+        vis = annotate(frame, an, dets, t, alert)
         ok, jpg = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 72])
         with self.frame_cond:
             self.raw_frame = frame
@@ -256,7 +257,7 @@ class App:
             runner.run()
             with self.lock:
                 if runner.source_ended and self.phase == "running":
-                    self.phase, self.message = "finished", "видео закончилось — посадки сохранены"
+                    self.phase, self.message = "finished", "видео закончилось, посадки сохранены"
                 else:
                     self.phase, self.message = "idle", ""
         except Exception as e:  # noqa: BLE001
@@ -328,6 +329,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 self._send(200, self.page.read_bytes(), "text/html; charset=utf-8")
+            elif u.path.startswith("/static/"):
+                f = STATIC.get(u.path[len("/static/"):])
+                if f is None:
+                    self._send(404, b"not found", "text/plain")
+                else:
+                    self._send(200, (Path(__file__).parent / "static" / f[0]).read_bytes(), f[1])
             elif u.path == "/api/status":
                 self._json(self.app.status())
             elif u.path == "/api/snapshot.jpg":
@@ -401,6 +408,9 @@ class Handler(BaseHTTPRequestHandler):
                                  + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
 
 
+STATIC = {"Manrope.ttf": ("Manrope.ttf", "font/ttf")}  # только эти файлы, без обхода путей
+
+
 def serve(app: App, host="127.0.0.1", port=8000, tries=10) -> ThreadingHTTPServer:
     page = Path(__file__).with_name("app.html")
     handler = type("H", (Handler,), {"app": app, "page": page})
@@ -418,7 +428,7 @@ def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
     app = App(root, root / "live")
     httpd = serve(app, port=port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}"
-    print(f"\n  Table Vision работает: {url}\n  Не закрывайте это окно. Выход — Ctrl+C или закрыть окно.\n", flush=True)
+    print(f"\n  Turnly работает: {url}\n  Не закрывайте это окно. Выход — Ctrl+C или закрыть окно.\n", flush=True)
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:

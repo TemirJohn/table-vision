@@ -54,7 +54,7 @@ def wait_phase(call, phases, timeout=10):
 
 def test_page_and_status(client):
     code, html, _ = client("/")
-    assert code == 200 and "Table Vision" in html.decode()
+    assert code == 200 and "Turnly" in html.decode()
     st = client("/api/status")[1]
     assert st["phase"] == "idle" and "videos/v.avi" in st["videos"] and st["zones"] is None
 
