@@ -23,6 +23,7 @@ from tablevision.draw import annotate
 from tablevision.engine import Detection, Params, TableAnalytics
 from tablevision.live import LiveOptions, LiveRunner
 from tablevision.shift import load_shift, render_shift, summarize
+from tablevision import youtube
 from tablevision.source import FrameSource
 
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
@@ -122,8 +123,10 @@ class App:
                     raise ValueError("укажите источник")
                 if t == "webcam" and not v.isdigit():
                     raise ValueError("номер камеры — число: 0, 1…")
+                if t == "url" and youtube.is_youtube(v):
+                    v = youtube.normalize(v)
                 if t == "url" and "://" not in v:
-                    raise ValueError("адрес камеры должен начинаться с rtsp:// или http://")
+                    raise ValueError("адрес камеры должен начинаться с rtsp:// или http://, либо это ссылка на эфир YouTube")
                 if t == "file":
                     self._safe_video(v)
                 self.cfg["source"] = {"type": t, "value": v}

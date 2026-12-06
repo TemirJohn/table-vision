@@ -220,7 +220,7 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
       <div class="step-body">
         <p class="hint">Камера в кафе, камера этого компьютера или запись, чтобы проверить, как всё работает.</p>
         <div class="choices" id="srcType">
-          <button data-type="url"><b>Камера в кафе</b><span>IP-камера, адрес rtsp://…</span></button>
+          <button data-type="url"><b>Камера в кафе</b><span>IP-камера или эфир на YouTube</span></button>
           <button data-type="webcam"><b>Камера компьютера</b><span>встроенная или подключённая</span></button>
           <button data-type="file"><b>Видеозапись</b><span>проверить на готовом видео</span></button>
         </div>
@@ -241,8 +241,9 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
           <p class="note">Запись идёт в обычном темпе, как будто это живая камера.</p>
         </div>
         <div id="src-url" hidden>
-          <div class="field"><input type="text" id="camUrl" placeholder="rtsp://логин:пароль@192.168.1.10:554/stream1" spellcheck="false"></div>
-          <p class="note">Адрес есть в настройках или инструкции камеры, ищите «RTSP». Компьютер и камера должны быть в одной сети.</p>
+          <div class="field"><input type="text" id="camUrl" placeholder="rtsp://логин:пароль@192.168.1.10:554/stream1 или https://youtube.com/watch?v=…" spellcheck="false"></div>
+          <p class="note">Адрес камеры есть в её настройках или инструкции, ищите «RTSP». Компьютер и камера должны быть в одной сети.
+            Можно вставить ссылку на прямой эфир YouTube: Turnly будет смотреть его как камеру.</p>
         </div>
         <div class="field" style="margin-top:16px"><button class="btn ink" id="saveSrc">Сохранить и показать кадр</button></div>
       </div>
@@ -321,6 +322,8 @@ const mins = s => { const m = Math.round(s / 60); return m < 1 ? "меньше �
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100;
   return n + " " + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many); };
 const guests = n => plural(n, "гость", "гостя", "гостей");
+const isYT = v => /^(https?:\/\/)?([a-z0-9-]+\.)?(youtube\.com\/(watch\?|live\/|shorts\/|embed\/)|youtu\.be\/)/i.test(String(v || "").trim());
+const cap = x => String(x).charAt(0).toUpperCase() + String(x).slice(1);
 let S = null;              // последний /api/status
 let setupLoaded = false;
 
@@ -358,7 +361,6 @@ async function poll() {
   } catch (e) { $("pillText").textContent = "Нет связи с программой"; $("pill").className = "status err"; return; }
   const running = ["starting", "running", "stopping"].includes(S.phase);
   $("pill").className = "status" + (S.phase === "running" ? " run" : S.phase === "error" ? " err" : "");
-  const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
   let txt = S.phase === "error" ? "Ошибка: " + esc(S.message || "") : esc(S.message ? cap(S.message) : PHASE[S.phase] || S.phase);
   if (S.phase === "running" && S.state && !S.state.stopped) txt += ` <small>${S.state.fps} кадр/с</small>`;
   $("pillText").innerHTML = txt;
@@ -369,7 +371,7 @@ async function poll() {
   btn.title = btn.disabled && !running ? "Сначала обведите столы на вкладке «Настройка»" : "";
   const src = S.config.source;
   $("srcLine").textContent = ({webcam: "Камера компьютера №" + (+src.value + 1), file: "Запись " + String(src.value).split("/").pop(),
-    url: "Камера в кафе"}[src.type]) + (hasZones() ? `, столов размечено: ${Object.keys(S.zones.zones).length}` : ", столы не размечены");
+    url: isYT(src.value) ? "Эфир YouTube" : "Камера в кафе"}[src.type]) + (hasZones() ? `, столов размечено: ${Object.keys(S.zones.zones).length}` : ", столы не размечены");
   setVideo(S.phase === "running" || S.phase === "starting");
   renderHall();
   markSteps();
@@ -504,14 +506,18 @@ function frameState(title, text, bad) {
 let frameOk = false;
 function loadFrame(fresh) {
   const cam = S && S.config.source.type !== "file";
-  if (!img) frameState(cam ? "Подключаюсь к камере" : "Загружаю кадр", cam ? "Это может занять до 10 секунд." : "Секунду.");
+  const ytSrc = isYT(S && S.config.source.value);
+  if (!img) frameState(ytSrc ? "Подключаюсь к эфиру YouTube" : cam ? "Подключаюсь к камере" : "Загружаю кадр",
+    cam ? "Это может занять до 15 секунд." : "Секунду.");
   const im = new Image();
   im.onload = () => { img = im; frameOk = true; $("cv").hidden = false; $("drawBox").classList.remove("noimg"); $("drawEmpty").hidden = true; markSteps(); draw(); };
   im.onerror = async () => {
     const r = await fetch("/api/snapshot.jpg").catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     img = null; frameOk = false; markSteps();
-    frameState(cam ? "Камера не отдала картинку" : "Не получилось открыть видео",
+    const yt = isYT(S && S.config.source.value);
+    frameState(yt ? "YouTube не отдал эфир" : cam ? "Камера не отдала картинку" : "Не получилось открыть видео",
+      yt ? cap(j.error || "Проверьте ссылку: это должен быть идущий сейчас эфир.") :
       cam ? "Проверьте адрес, логин и пароль и что компьютер подключён к той же сети, что и камера." : (j.error || "Выберите другой файл."), true);
   };
   im.src = `/api/snapshot.jpg?fresh=${fresh ? 1 : 0}&t=${Date.now()}`;

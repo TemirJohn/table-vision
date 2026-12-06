@@ -1,4 +1,4 @@
-"""Источник кадров для живого режима: камера (rtsp/http/номер веб-камеры) или видеофайл.
+"""Источник кадров для живого режима: камера (rtsp/http/номер веб-камеры), эфир YouTube или видеофайл.
 
 Кадры читаются в отдельном потоке, наружу отдаётся только самый свежий: если анализ не успевает
 за камерой, старые кадры выбрасываются и задержка не копится. Видеофайл проигрывается в реальном
@@ -11,10 +11,15 @@ import time
 
 import cv2
 
+from tablevision import youtube
+
 
 def parse_source(src: str) -> int | str:
     """'0' -> 0 (веб-камера), остальное как есть. Path() не используем: он портит rtsp:// -> rtsp:/."""
-    return int(src) if src.isdigit() else src
+    src = src.strip()
+    if src.isdigit():
+        return int(src)
+    return youtube.normalize(src) if youtube.is_youtube(src) else src
 
 
 def is_stream(src: int | str) -> bool:
@@ -25,6 +30,9 @@ class FrameSource:
     def __init__(self, src: str, reconnect_s: float = 2.0, loop_file: bool = False):
         self.src = parse_source(src)
         self.stream = is_stream(self.src)
+        # YouTube (HLS) присылает видео пачками по несколько секунд: раздаём кадры в реальном темпе,
+        # иначе за пачку анализ успевает взять один кадр и потом ждёт следующую
+        self.paced = not self.stream or youtube.is_youtube(self.src)
         self.reconnect_s = reconnect_s
         self.loop_file = loop_file
         self.fps = 0.0
@@ -37,17 +45,26 @@ class FrameSource:
         self._ended = False
         self._stop = threading.Event()
         self._cond = threading.Condition()
+        self.error = ""  # последняя причина, почему источник не открылся
         self._cap = self._open()
         if self._cap is None:
-            raise RuntimeError(f"не удалось открыть источник: {src}")
+            raise RuntimeError(self.error or f"не удалось открыть источник: {src}")
         self._thread = threading.Thread(target=self._run, name="frame-source", daemon=True)
         self._thread.start()
 
     def _open(self):
-        if self.stream and isinstance(self.src, str):
+        url, read_ms = self.src, 5000
+        if youtube.is_youtube(self.src):
+            read_ms = 30000  # HLS отдаёт видео кусками по несколько секунд — пауза между ними не обрыв
+            try:  # адрес потока временный — берём свежий при каждом подключении
+                url = youtube.resolve(self.src)
+            except RuntimeError as e:
+                self.error = str(e)
+                return None
+        if self.stream and isinstance(url, str):
             # сетевая камера: не ждать по 30 с, если адрес неверный или камера выключена
-            cap = cv2.VideoCapture(self.src, cv2.CAP_FFMPEG,
-                                   [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000])
+            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG,
+                                   [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, read_ms])
         else:
             cap = cv2.VideoCapture(self.src)
         if self.stream:
@@ -73,8 +90,10 @@ class FrameSource:
                     t_start, n = time.monotonic(), 0
                     continue
                 break
-            if not self.stream:  # файл: ждём момента, когда этот кадр «снимала» бы камера
+            if self.paced:  # файл или эфир: ждём момента, когда этот кадр «снимала» бы камера
                 delay = t_start + n / self.fps - time.monotonic()
+                if self.stream and delay < -2.0:  # ждали следующую пачку — отсчёт заново, без догоняния
+                    t_start, n, delay = time.monotonic(), 0, 0.0
                 n += 1
                 if delay > 0:
                     self._stop.wait(delay)
