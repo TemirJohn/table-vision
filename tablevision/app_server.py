@@ -163,11 +163,12 @@ class App:
             return frame
         fs = FrameSource(self.source_string())
         try:
-            time.sleep(1.0)  # камера «прогревается»: первые кадры бывают тёмными
-            item = fs.read(0, timeout=8)
+            item = fs.read(0, timeout=7)
             if not item or item[0] is None:
                 raise RuntimeError("камера не отдала кадр")
-            return item[0]
+            time.sleep(0.5)  # камера «прогревается»: первые кадры бывают тёмными — берём кадр посвежее
+            later = fs.read(item[2], timeout=2)
+            return later[0] if later and later[0] is not None else item[0]
         finally:
             fs.close()
 

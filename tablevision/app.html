@@ -50,7 +50,7 @@ nav button.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1
 @keyframes pulse{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--green) 20%,transparent)}}
 
 /* ---------- кнопки */
-.btn{border:1px solid var(--line);background:var(--card);height:40px;padding:0 16px;border-radius:var(--r-sm);cursor:pointer;
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);height:40px;padding:0 16px;border-radius:var(--r-sm);cursor:pointer;
   font-weight:700;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .btn:hover{border-color:var(--faint)}
 .btn.ink{background:var(--ink);border-color:var(--ink);color:var(--paper)}
@@ -68,11 +68,11 @@ section{display:none}section.on{display:block}
 /* ---------- Зал */
 .hall{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:28px;align-items:start}
 @media (max-width:1000px){.hall{grid-template-columns:1fr;gap:20px}.queue{order:-1}}
-.video{background:#0d0e11;border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.video{background:#0d0e11;box-shadow:0 0 0 1px var(--line);border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .video img{width:100%;height:100%;object-fit:contain;display:block}
 .video .ph{padding:32px;max-width:440px;text-align:center;color:#a0a3ad}
 .video .ph h3{color:#f1f1f4;font-size:20px;margin-bottom:8px}
-.video .ph .btn{margin-top:18px}
+.video .ph .btn{margin-top:18px;color:#16171c;background:#fff;border-color:#fff}
 .summary{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:16px;align-items:baseline}
 .summary div{display:flex;align-items:baseline;gap:8px}
 .summary b{font-size:22px;font-weight:800;letter-spacing:-.02em}
@@ -99,7 +99,7 @@ section{display:none}section.on{display:block}
 .trow.wait .tstat{color:var(--ink)}
 .free{padding:12px 14px 8px;margin-top:6px;border-top:1px solid var(--line);font-size:13.5px;color:var(--mut)}
 .free b{color:var(--ink);font-weight:700}
-.empty{padding:6px 14px 16px;color:var(--mut);font-size:14px}
+.empty{padding:0 14px 14px;color:var(--mut);font-size:14px}
 
 /* ---------- Настройка: три шага по порядку */
 .setup{max-width:960px}
@@ -109,7 +109,7 @@ section{display:none}section.on{display:block}
 .step{display:grid;grid-template-columns:36px 1fr;gap:0 18px;position:relative;padding-bottom:40px}
 .step:not(:last-child)::before{content:"";position:absolute;left:17px;top:44px;bottom:8px;width:2px;background:var(--line)}
 .step .num{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-weight:800}
-.step.done .num{background:var(--green);color:#fff}
+.step.done .num{background:var(--green);color:var(--card)}
 .step h2{font-size:20px;line-height:36px}
 .step .hint{color:var(--mut);margin:2px 0 16px;max-width:68ch}
 .step-body{grid-column:2}
@@ -128,14 +128,20 @@ section{display:none}section.on{display:block}
 .field input:focus,.field select:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 1px var(--ink) inset}
 .note{font-size:13px;color:var(--mut)}
 
-.draw{background:#0d0e11;border-radius:var(--r-lg);overflow:hidden}
+.draw{background:#0d0e11;border-radius:var(--r-lg);overflow:hidden;box-shadow:0 0 0 1px var(--line)}
 .draw-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px;background:#1a1b20}
 .draw-tools .btn{height:34px;padding:0 12px;font-size:14px;background:#2b2d34;border-color:#2b2d34;color:#f1f1f4}
 .draw-tools .btn:hover{border-color:#70737d}
 .draw-tools .btn.ink{background:#fff;border-color:#fff;color:#16171c}
 .draw-tools .sep{width:1px;height:20px;background:#3a3c44;margin:0 4px}
 .draw-tools .msg{color:#a0a3ad;font-size:13px;margin-left:6px}
-canvas{display:block;width:100%;cursor:crosshair;min-height:120px}
+canvas{display:block;width:100%;cursor:crosshair}
+.draw-empty{aspect-ratio:16/9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;text-align:center;color:#a0a3ad}
+.draw-empty b{color:#f1f1f4;font-size:17px}
+.draw-empty.bad b{color:#ff8a8d}
+.draw-empty .btn{margin-top:12px;background:#fff;border-color:#fff;color:#16171c}
+.draw.noimg .draw-tools .btn{opacity:.35;pointer-events:none}
+.step{scroll-margin-top:84px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
 .chip{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:99px;padding:4px 4px 4px 10px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:7px}
 .chip i{width:10px;height:10px;border-radius:50%}
@@ -247,7 +253,7 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
       <div class="step-body">
         <p class="hint">Кликайте по углам вокруг стола вместе со стульями, затем «Стол готов» или Enter. Так для каждого стола.
           Можно попросить Turnly найти столы самому и потом поправить.</p>
-        <div class="draw">
+        <div class="draw noimg" id="drawBox">
           <div class="draw-tools">
             <button class="btn ink" id="zDone">Стол готов</button>
             <button class="btn" id="zUndo">Убрать точку</button>
@@ -257,7 +263,8 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
             <button class="btn" id="zClear">Стереть все</button>
             <span class="msg" id="autoMsg"></span>
           </div>
-          <canvas id="cv"></canvas>
+          <canvas id="cv" hidden></canvas>
+          <div class="draw-empty" id="drawEmpty"><b>Кадра пока нет</b><span>Выберите источник видео в шаге 1.</span></div>
         </div>
         <div class="chips" id="chips"></div>
         <div class="field"><button class="btn ink" id="zSave">Сохранить столы</button><span id="zMsg" class="note"></span></div>
@@ -361,7 +368,7 @@ async function poll() {
   btn.disabled = S.phase === "stopping" || (!running && !hasZones());
   btn.title = btn.disabled && !running ? "Сначала обведите столы на вкладке «Настройка»" : "";
   const src = S.config.source;
-  $("srcLine").textContent = ({webcam: "Камера компьютера №" + (+src.value + 1), file: "Запись " + src.value,
+  $("srcLine").textContent = ({webcam: "Камера компьютера №" + (+src.value + 1), file: "Запись " + String(src.value).split("/").pop(),
     url: "Камера в кафе"}[src.type]) + (hasZones() ? `, столов размечено: ${Object.keys(S.zones.zones).length}` : ", столы не размечены");
   setVideo(S.phase === "running" || S.phase === "starting");
   renderHall();
@@ -386,10 +393,13 @@ function setVideo(on) {
 const tableNo = name => { const m = String(name).match(/\d+/); return m ? m[0] : String(name).trim().slice(0, 1).toUpperCase(); };
 
 function renderHall() {
-  const st = S.state;
+  const live = ["running", "stopping"].includes(S.phase);
+  const st = live ? S.state : null;   // state.json остаётся от прошлого запуска — без анализа его не показываем
   if (!st || !st.tables) {
     $("kpis").innerHTML = ""; $("queueNote").textContent = "";
-    $("tables").innerHTML = '<p class="empty">После запуска здесь будут столы: сверху те, к кому пора подойти.</p>';
+    $("tables").innerHTML = S.has_db && S.phase !== "starting"
+      ? '<p class="empty">Анализ не идёт. Итоги прошлых смен есть в отчётах.</p><p class="empty"><button class="btn" onclick="showTab(\'reports\')">Открыть отчёты</button></p>'
+      : '<p class="empty">После запуска здесь будут столы: сверху те, к кому пора подойти.</p>';
     return;
   }
   const limit = st.alert_wait_s;
@@ -441,7 +451,7 @@ function fillVideos(list, selected) {
     || "<option disabled>записей нет, загрузите видео</option>";
 }
 function markSteps() {
-  $("step1").classList.toggle("done", !!S.config.source.value);
+  $("step1").classList.toggle("done", frameOk || (!setupLoaded && hasZones()));
   $("step2").classList.toggle("done", hasZones());
 }
 async function loadSetup() {
@@ -464,7 +474,7 @@ $("saveSrc").onclick = async () => {
     await api("/api/config", {source: {type: srcType, value}});
     await poll();
     zones = S.zones ? JSON.parse(JSON.stringify(S.zones.zones)) : {};
-    cur = [];
+    cur = []; img = null;
     toast("Источник сохранён");
     loadFrame(false);
   } catch (e) { toast(e.message, true); }
@@ -484,14 +494,25 @@ const cv = $("cv"), ctx = cv.getContext("2d");
 let img = null, zones = {}, cur = [], scale = 1;
 const COLORS = ["#ffd60a", "#4cc9f0", "#80ed99", "#ff8fab", "#c77dff", "#ffb703", "#90e0ef", "#f15bb5"];
 
+function frameState(title, text, bad) {
+  $("cv").hidden = true;
+  $("drawEmpty").hidden = false; $("drawEmpty").className = "draw-empty" + (bad ? " bad" : "");
+  $("drawBox").classList.add("noimg");
+  $("drawEmpty").innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>` +
+    (bad ? '<button class="btn" onclick="loadFrame(true)">Попробовать снова</button>' : "");
+}
+let frameOk = false;
 function loadFrame(fresh) {
-  $("zMsg").textContent = "загружаю кадр…";
+  const cam = S && S.config.source.type !== "file";
+  if (!img) frameState(cam ? "Подключаюсь к камере" : "Загружаю кадр", cam ? "Это может занять до 10 секунд." : "Секунду.");
   const im = new Image();
-  im.onload = () => { img = im; $("zMsg").textContent = ""; draw(); };
+  im.onload = () => { img = im; frameOk = true; $("cv").hidden = false; $("drawBox").classList.remove("noimg"); $("drawEmpty").hidden = true; markSteps(); draw(); };
   im.onerror = async () => {
     const r = await fetch("/api/snapshot.jpg").catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
-    $("zMsg").textContent = ""; toast("Нет кадра: " + (j.error || "источник недоступен"), true);
+    img = null; frameOk = false; markSteps();
+    frameState(cam ? "Камера не отдала картинку" : "Не получилось открыть видео",
+      cam ? "Проверьте адрес, логин и пароль и что компьютер подключён к той же сети, что и камера." : (j.error || "Выберите другой файл."), true);
   };
   im.src = `/api/snapshot.jpg?fresh=${fresh ? 1 : 0}&t=${Date.now()}`;
 }

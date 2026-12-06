@@ -44,7 +44,12 @@ class FrameSource:
         self._thread.start()
 
     def _open(self):
-        cap = cv2.VideoCapture(self.src)
+        if self.stream and isinstance(self.src, str):
+            # сетевая камера: не ждать по 30 с, если адрес неверный или камера выключена
+            cap = cv2.VideoCapture(self.src, cv2.CAP_FFMPEG,
+                                   [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000])
+        else:
+            cap = cv2.VideoCapture(self.src)
         if self.stream:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # не копить кадры в буфере драйвера
         if not cap.isOpened():
