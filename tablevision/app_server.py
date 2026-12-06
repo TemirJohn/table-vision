@@ -5,6 +5,7 @@ uploads/ (загруженные видео). Логика та же, что у 
 """
 from __future__ import annotations
 
+import hmac
 import json
 import re
 import threading
@@ -19,12 +20,14 @@ from urllib.parse import parse_qs, urlparse
 
 import cv2
 
+from tablevision import phone, qr
 from tablevision.draw import annotate
 from tablevision.engine import Detection, Params, TableAnalytics
 from tablevision.live import LiveOptions, LiveRunner
 from tablevision.shift import load_shift, render_shift, summarize
 from tablevision import youtube
 from tablevision.source import FrameSource
+from tablevision.telegram import Notifier, TelegramError, check_token, find_chat
 
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 MODELS = {"точнее": "yolo11m.pt", "быстрее": "yolo11s.pt", "самая быстрая": "yolo11n.pt"}
@@ -70,6 +73,10 @@ class App:
         self.frame_seq = 0
         self.frame_cond = threading.Condition()
         self.auto = {"status": "idle"}             # поиск столов: idle | running | done | error
+        self.last_frame_at: float | None = None
+        self.notifier = Notifier(self._tg_target)
+        self.lan: ThreadingHTTPServer | None = None  # «Зал» на телефоне
+        self.lan_error: str | None = None
 
     # ---------------------------------------------------------------- настройки
     def _load_cfg(self) -> dict:
@@ -231,6 +238,8 @@ class App:
 
     def _on_frame(self, frame, an, dets, t) -> None:
         alert = self.runner.opts.alert_wait_s if self.runner else self.cfg["alert_min"] * 60
+        self.last_frame_at = time.time()
+        self.notifier.check(an, t, alert)
         vis = annotate(frame, an, dets, t, alert)
         ok, jpg = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 72])
         with self.frame_cond:
@@ -258,6 +267,9 @@ class App:
                     runner.request_stop()
                 else:
                     self.phase, self.message = "running", ""
+                    self.last_frame_at = time.time()
+                    threading.Thread(target=self._watch_camera, args=(runner,), name="camera-watch",
+                                     daemon=True).start()
             runner.run()
             with self.lock:
                 if runner.source_ended and self.phase == "running":
@@ -266,7 +278,10 @@ class App:
                     self.phase, self.message = "idle", ""
         except Exception as e:  # noqa: BLE001
             with self.lock:
+                was_running = self.phase == "running"
                 self.phase, self.message = "error", str(e)
+            if was_running:
+                self.notifier.send(f"⚠️ Turnly остановил анализ из-за ошибки: {e}\nЗапустите его снова на компьютере.")
         finally:
             with self.lock:
                 self.runner = None
@@ -275,7 +290,117 @@ class App:
             with self.frame_cond:
                 self.frame_cond.notify_all()
 
-    def status(self) -> dict:
+    def _watch_camera(self, runner) -> None:
+        """Камера молчит минуту — пишем в Telegram; видео вернулось — тоже пишем."""
+        lost = False
+        while self.runner is runner and self.phase == "running":
+            time.sleep(5)
+            gap = time.time() - (self.last_frame_at or time.time())
+            if not lost and gap > 60:
+                lost = True
+                self.notifier.send("📷 Камера не отдаёт видео уже минуту. Turnly переподключается сам; "
+                                   "если не поможет, проверьте камеру и интернет.")
+            elif lost and gap < 10:
+                lost = False
+                self.notifier.send("Видео с камеры снова идёт, Turnly следит за столами.")
+
+    # ---------------------------------------------------------------- Telegram
+    def _tg_target(self):
+        tg = self.cfg.get("telegram") or {}
+        return (tg["token"], tg["chat_id"]) if tg.get("token") and tg.get("chat_id") else None
+
+    def telegram_connect(self, token: str) -> None:
+        token = str(token or "").strip()
+        bot = check_token(token)
+        with self.lock:
+            self.cfg["telegram"] = {"token": token, "bot": bot}
+            self._save_cfg()
+        self.notifier.last_error = None
+
+    def telegram_find(self) -> None:
+        tg = self.cfg.get("telegram") or {}
+        if not tg.get("token"):
+            raise TelegramError("сначала вставьте токен бота")
+        chat_id, name = find_chat(tg["token"])
+        with self.lock:
+            self.cfg["telegram"] = {**tg, "chat_id": chat_id, "chat": name}
+            self._save_cfg()
+        self.notifier.send_now(f"Turnly подключён. Сюда придёт сообщение, когда гости ждут официанта "
+                               f"дольше {self.cfg['alert_min']:g} мин.")
+
+    def telegram_test(self) -> None:
+        self.notifier.send_now("Проверка связи: Turnly на месте.")
+
+    def telegram_off(self) -> None:
+        with self.lock:
+            self.cfg.pop("telegram", None)
+            self._save_cfg()
+        self.notifier.last_error = None
+
+    # ---------------------------------------------------------------- телефон
+    def phone_start(self) -> None:
+        with self.lock:
+            ph = self.cfg.setdefault("phone", {})
+            ph.setdefault("key", phone.new_key())
+            ph.setdefault("pin", phone.new_pin())
+            ph["enabled"] = True
+            if self.lan is None:
+                handler = type("LanH", (Handler,), {"app": self, "page": PAGE, "viewer": True})
+                ports = ([ph["port"]] if ph.get("port") else []) + list(phone.PORTS)
+                for p in ports:
+                    try:
+                        self.lan = ThreadingHTTPServer(("0.0.0.0", p), handler)
+                        break
+                    except OSError:
+                        continue
+                else:
+                    self.lan_error = "порты 8800–8809 заняты другой программой"
+                    self._save_cfg()
+                    raise RuntimeError(self.lan_error)
+                self.lan.daemon_threads = True
+                ph["port"], self.lan_error = p, None
+                threading.Thread(target=self.lan.serve_forever, name="phone", daemon=True).start()
+            self._save_cfg()
+
+    def phone_stop(self, keep_setting: bool = False) -> None:
+        with self.lock:
+            lan, self.lan = self.lan, None
+            if not keep_setting:
+                self.cfg.setdefault("phone", {})["enabled"] = False
+                self._save_cfg()
+        if lan:
+            lan.shutdown()
+            lan.server_close()
+
+    def phone_reset(self) -> None:
+        with self.lock:
+            ph = self.cfg.setdefault("phone", {})
+            ph["key"], ph["pin"] = phone.new_key(), phone.new_pin()
+            self._save_cfg()
+
+    def phone_key(self) -> str | None:
+        ph = self.cfg.get("phone") or {}
+        return ph.get("key") if self.lan and ph.get("enabled") else None
+
+    def phone_url(self) -> str | None:
+        ip = phone.lan_ip()
+        return f"http://{ip}:{self.lan.server_address[1]}" if ip and self.lan else None
+
+    def phone_qr(self) -> str:
+        url = self.phone_url()
+        if not url:
+            raise RuntimeError("доступ с телефона выключен или компьютер не в сети")
+        return qr.svg(f"{url}/?k={self.cfg['phone']['key']}")
+
+    def source_label(self) -> str:
+        src = self.cfg["source"]
+        if src["type"] == "webcam":
+            return f"Камера компьютера №{int(src['value']) + 1}"
+        if src["type"] == "file":
+            return "Запись " + str(src["value"]).split("/")[-1]
+        return "Эфир YouTube" if youtube.is_youtube(src["value"]) else "Камера в кафе"
+
+    def status(self, viewer: bool = False) -> dict:
         state = None
         sp = self.data / "state.json"
         if sp.exists():
@@ -284,9 +409,21 @@ class App:
             except json.JSONDecodeError:
                 state = None
         z = self.zones_for_source()
-        return {"phase": self.phase, "message": self.message, "state": state, "config": self.cfg,
-                "zones": z, "videos": self.videos(), "models": list(MODELS), "auto": self.auto,
-                "has_db": (self.data / "tablevision.db").exists()}
+        common = {"phase": self.phase, "state": state, "has_db": (self.data / "tablevision.db").exists(),
+                  "source_label": self.source_label()}
+        if viewer:  # телефону — только то, что нужно для «Зала»: без адреса камеры, токенов и ключей
+            return {**common, "viewer": True, "message": "" if "://" in self.message else self.message,
+                    "zones": {"zones": {k: [] for k in z["zones"]}} if z else None,
+                    "config": {"alert_min": self.cfg["alert_min"]}}
+        tg = self.cfg.get("telegram") or {}
+        ph = self.cfg.get("phone") or {}
+        cfg = {k: v for k, v in self.cfg.items() if k not in ("telegram", "phone")}
+        return {**common, "message": self.message, "config": cfg, "zones": z, "videos": self.videos(),
+                "models": list(MODELS), "auto": self.auto,
+                "telegram": {"bot": tg.get("bot"), "chat": tg.get("chat"), "connected": bool(tg.get("chat_id")),
+                             "error": self.notifier.last_error},
+                "phone": {"enabled": bool(ph.get("enabled")), "running": self.lan is not None,
+                          "url": self.phone_url(), "pin": ph.get("pin"), "error": self.lan_error}}
 
     # ---------------------------------------------------------------- отчёт
     def report_html(self, q: dict) -> str:
@@ -303,6 +440,9 @@ class App:
 class Handler(BaseHTTPRequestHandler):
     app: App
     page: Path
+    viewer = False          # True — сервер для телефонов: только просмотр и только со входом
+    lockout = phone.Lockout()
+    VIEWER_GET = {"/", "/index.html", "/api/status", "/video.mjpg", "/report"}
 
     def log_message(self, *args):
         pass
@@ -327,9 +467,60 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
+    def _redirect(self, where: str, cookie: str | None = None):
+        self.send_response(303)
+        self.send_header("Location", where)
+        self.send_header("Content-Length", "0")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+
+    def _viewer_gate(self, u, q) -> bool:
+        """Телефон: пускаем со входом и только на просмотр. False — ответ уже отправлен."""
+        key = self.app.phone_key()
+        if not key:
+            self._send(403, "Доступ с телефона выключен".encode(), "text/plain; charset=utf-8")
+            return False
+        if self.command == "GET" and u.path.startswith("/static/"):
+            return True
+        if self.command == "GET" and q.get("k"):           # ссылка из QR-кода
+            if hmac.compare_digest(q["k"], key):
+                self._redirect("/", phone.set_cookie(key))
+            else:
+                self._send(200, phone.login_page("Ссылка устарела: введите код"), "text/html; charset=utf-8")
+            return False
+        if phone.check_cookie(self.headers.get("Cookie"), key):
+            if self.command == "GET" and u.path in self.VIEWER_GET:
+                return True
+            self._json({"error": "с телефона можно только смотреть"}, 403)
+            return False
+        if self.command == "POST" and u.path == "/login":
+            ip = self.client_address[0]
+            wait = self.lockout.blocked(ip)
+            if wait:
+                self._send(429, phone.login_page(f"Слишком много попыток. Подождите {int(wait // 60) + 1} мин"),
+                           "text/html; charset=utf-8")
+                return False
+            n = min(int(self.headers.get("Content-Length") or 0), 1000)
+            pin = re.sub(r"\D", "", parse_qs(self.rfile.read(n).decode(errors="ignore")).get("pin", [""])[0])
+            if hmac.compare_digest(pin, self.app.cfg["phone"]["pin"]):
+                self.lockout.ok(ip)
+                self._redirect("/", phone.set_cookie(key))
+            else:
+                self.lockout.fail(ip)
+                self._send(401, phone.login_page("Код не подходит"), "text/html; charset=utf-8")
+            return False
+        if self.command == "GET" and u.path in ("/", "/index.html"):
+            self._send(200, phone.login_page(), "text/html; charset=utf-8")
+        else:
+            self._json({"error": "нужен код доступа"}, 401)
+        return False
+
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if self.viewer and not self._viewer_gate(u, q):
+            return
         try:
             if u.path in ("/", "/index.html"):
                 self._send(200, self.page.read_bytes(), "text/html; charset=utf-8")
@@ -340,7 +531,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self._send(200, (Path(__file__).parent / "static" / f[0]).read_bytes(), f[1])
             elif u.path == "/api/status":
-                self._json(self.app.status())
+                self._json(self.app.status(viewer=self.viewer))
+            elif u.path == "/api/phone-qr.svg":
+                self._send(200, self.app.phone_qr().encode(), "image/svg+xml")
             elif u.path == "/api/snapshot.jpg":
                 frame = self.app.snapshot(fresh=q.get("fresh") == "1")
                 ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
@@ -360,6 +553,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if self.viewer and not self._viewer_gate(u, q):
+            return
         try:
             if u.path == "/api/config":
                 self.app.set_config(self._body())
@@ -374,6 +569,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.stop()
             elif u.path == "/api/upload":
                 return self._upload(q.get("name", "video.mp4"))
+            elif u.path == "/api/telegram":
+                self.app.telegram_connect(self._body().get("token"))
+            elif u.path == "/api/telegram/find":
+                self.app.telegram_find()
+            elif u.path == "/api/telegram/test":
+                self.app.telegram_test()
+            elif u.path == "/api/telegram/off":
+                self.app.telegram_off()
+            elif u.path == "/api/phone":
+                self.app.phone_start() if self._body().get("enabled") else self.app.phone_stop()
+            elif u.path == "/api/phone/reset":
+                self.app.phone_reset()
             else:
                 return self._send(404, b"not found", "text/plain")
             self._json({"ok": True})
@@ -413,11 +620,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 STATIC = {"Manrope.ttf": ("Manrope.ttf", "font/ttf")}  # только эти файлы, без обхода путей
+PAGE = Path(__file__).with_name("app.html")
 
 
 def serve(app: App, host="127.0.0.1", port=8000, tries=10) -> ThreadingHTTPServer:
-    page = Path(__file__).with_name("app.html")
-    handler = type("H", (Handler,), {"app": app, "page": page})
+    handler = type("H", (Handler,), {"app": app, "page": PAGE})
     for p in range(port, port + tries):
         try:
             httpd = ThreadingHTTPServer((host, p), handler)
@@ -433,6 +640,12 @@ def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
     httpd = serve(app, port=port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}"
     print(f"\n  Turnly работает: {url}\n  Не закрывайте это окно. Выход — Ctrl+C или закрыть окно.\n", flush=True)
+    if (app.cfg.get("phone") or {}).get("enabled"):
+        try:
+            app.phone_start()
+            print(f"  Зал на телефоне: {app.phone_url() or 'нет сети'}\n", flush=True)
+        except RuntimeError as e:
+            print(f"  Зал на телефоне не включился: {e}\n", flush=True)
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:
@@ -441,6 +654,7 @@ def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
         pass
     finally:
         app.stop()
+        app.phone_stop(keep_setting=True)
         for _ in range(50):  # дать сохранить открытые посадки
             if app.phase not in ("starting", "running", "stopping"):
                 break

@@ -154,6 +154,45 @@ canvas{display:block;width:100%;cursor:crosshair}
 .params label{font-weight:700}
 .params .note{display:block;font-weight:500}
 
+/* ---------- Телефоны */
+.phones{max-width:1080px}
+.phones > header{position:static;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;margin-bottom:28px}
+.phones > header h1{font-size:30px}
+.phones > header p{color:var(--mut);margin-top:6px}
+.pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+@media (max-width:900px){.pgrid{grid-template-columns:1fr}}
+.pcard{background:var(--card);border-radius:var(--r-lg);padding:26px 26px 24px;box-shadow:0 0 0 1px var(--line)}
+.pcard h2{font-size:22px}
+.pcard .lead{color:var(--mut);margin:6px 0 20px;max-width:56ch}
+.state{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin-bottom:14px}
+.state i{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.state.on i{background:var(--green)}.state.on{color:var(--green)}
+.state.bad i{background:var(--red)}.state.bad{color:var(--red)}
+ol.how{margin:0 0 18px;padding:0;list-style:none;counter-reset:how;display:grid;gap:14px}
+ol.how li{counter-increment:how;display:grid;grid-template-columns:28px 1fr;gap:12px}
+ol.how li::before{content:counter(how);width:28px;height:28px;border-radius:50%;background:var(--soft);font-weight:800;font-size:14px;
+  display:flex;align-items:center;justify-content:center}
+ol.how li.cur::before{background:var(--ink);color:var(--paper)}
+ol.how li.done::before{content:"✓";background:var(--green);color:var(--card)}
+ol.how li.later{color:var(--faint)}
+ol.how .field{margin:10px 0 0}
+ol.how a,.pcard a{color:inherit;font-weight:700}
+.pcard .field input[type=text]{min-width:0}
+.pcard .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.perr{color:var(--red);font-size:14px;font-weight:600;margin-top:12px}
+.access{display:grid;grid-template-columns:184px 1fr;gap:22px;align-items:center}
+@media (max-width:480px){.access{grid-template-columns:1fr}}
+.access .qr{width:184px;height:184px;border-radius:var(--r-md);overflow:hidden;box-shadow:0 0 0 1px var(--line);background:#fff}
+.access .qr img{width:100%;height:100%;display:block}
+.access dl{margin:0;display:grid;gap:12px}
+.access dt{font-size:13px;color:var(--mut)}
+.access dd{margin:0;font-weight:800;font-size:18px;letter-spacing:-.01em;word-break:break-all}
+.access dd.pin{font-size:30px;letter-spacing:.12em}
+.pnote{font-size:13.5px;color:var(--mut);margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+
+/* ---------- телефон: только просмотр */
+.viewer [data-admin]{display:none!important}
+
 /* ---------- Отчёты */
 .rbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}
 .rbar h1{font-size:30px;margin-right:12px}
@@ -186,12 +225,13 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
   </div>
   <nav>
     <button data-tab="hall" class="on">Зал</button>
-    <button data-tab="setup">Настройка</button>
+    <button data-tab="setup" data-admin>Настройка</button>
     <button data-tab="reports">Отчёты</button>
+    <button data-tab="phones" data-admin>Телефоны</button>
   </nav>
   <div class="spacer"></div>
   <div class="status" id="pill"><span class="dot"></span><span id="pillText">…</span></div>
-  <button class="btn ink" id="startStop">Запустить</button>
+  <button class="btn ink" id="startStop" data-admin>Запустить</button>
 </div></header>
 
 <main>
@@ -295,6 +335,17 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
   </div>
 </section>
 
+<!-- ============================== ТЕЛЕФОНЫ -->
+<section id="tab-phones">
+  <div class="phones">
+    <header><h1>Телефоны</h1><p>Чтобы знать, кто ждёт, не подходя к компьютеру.</p></header>
+    <div class="pgrid">
+      <div class="pcard" id="tgCard"></div>
+      <div class="pcard" id="phCard"></div>
+    </div>
+  </div>
+</section>
+
 <!-- ============================== ОТЧЁТЫ -->
 <section id="tab-reports">
   <div class="rbar">
@@ -347,6 +398,7 @@ function showTab(name) {
   if (name === "setup" && !setupLoaded) loadSetup();
   if (name === "setup") requestAnimationFrame(draw);
   if (name === "reports" && !$("report").src) showReport(today());
+  if (name === "phones") renderPhones(true);
 }
 
 // ------------------------------------------------------------ статус и «Зал»
@@ -357,9 +409,12 @@ const hasZones = () => !!(S && S.zones && Object.keys(S.zones.zones || {}).lengt
 
 async function poll() {
   try {
-    S = await (await fetch("/api/status", {cache: "no-store"})).json();
+    const r = await fetch("/api/status", {cache: "no-store"});
+    if (r.status === 401) return location.reload();   // телефон: код сменили — снова на страницу входа
+    S = await r.json();
   } catch (e) { $("pillText").textContent = "Нет связи с программой"; $("pill").className = "status err"; return; }
   const running = ["starting", "running", "stopping"].includes(S.phase);
+  document.body.classList.toggle("viewer", !!S.viewer);
   $("pill").className = "status" + (S.phase === "running" ? " run" : S.phase === "error" ? " err" : "");
   let txt = S.phase === "error" ? "Ошибка: " + esc(S.message || "") : esc(S.message ? cap(S.message) : PHASE[S.phase] || S.phase);
   if (S.phase === "running" && S.state && !S.state.stopped) txt += ` <small>${S.state.fps} кадр/с</small>`;
@@ -369,12 +424,12 @@ async function poll() {
   btn.classList.toggle("ink", !running); btn.classList.toggle("stop", running);
   btn.disabled = S.phase === "stopping" || (!running && !hasZones());
   btn.title = btn.disabled && !running ? "Сначала обведите столы на вкладке «Настройка»" : "";
-  const src = S.config.source;
-  $("srcLine").textContent = ({webcam: "Камера компьютера №" + (+src.value + 1), file: "Запись " + String(src.value).split("/").pop(),
-    url: isYT(src.value) ? "Эфир YouTube" : "Камера в кафе"}[src.type]) + (hasZones() ? `, столов размечено: ${Object.keys(S.zones.zones).length}` : ", столы не размечены");
+  $("srcLine").textContent = S.source_label + (hasZones() ? `, столов размечено: ${Object.keys(S.zones.zones).length}` : ", столы не размечены");
   setVideo(S.phase === "running" || S.phase === "starting");
   renderHall();
+  if (S.viewer) return;
   markSteps();
+  if ($("tab-phones").classList.contains("on")) renderPhones();
   if (S.auto && S.auto.status === "running") $("autoMsg").textContent = S.auto.message || "ищу столы…";
   if (S.auto && autoWaiting && S.auto.status !== "running") autoDone(S.auto);
 }
@@ -383,7 +438,11 @@ function setVideo(on) {
   const key = on ? "on" : (S.phase === "finished" ? "fin" : hasZones() ? "ready" : "new");
   if (key === videoOn) return;
   videoOn = key;
-  const ph = {
+  const ph = S.viewer ? {
+    fin: ["Видео закончилось", "Анализ запускают на компьютере в кафе.", ""],
+    ready: ["Анализ не запущен", "Его запускают на компьютере в кафе. Как только он начнётся, здесь появится зал.", ""],
+    new: ["Анализ не запущен", "Его запускают на компьютере в кафе. Как только он начнётся, здесь появится зал.", ""],
+  }[key] : {
     fin: ["Видео закончилось", "Запустите ещё раз или выберите другой источник в настройке.", ""],
     ready: ["Анализ не запущен", "Нажмите «Запустить», и здесь появится видео со столами.", '<button class="btn" onclick="$(\'startStop\').click()">Запустить</button>'],
     new: ["Сначала настройка", "Выберите камеру и обведите столы. Это займёт пару минут.", '<button class="btn" onclick="showTab(\'setup\')">Открыть настройку</button>'],
@@ -603,6 +662,82 @@ $("saveParams").onclick = async () => {
   } catch (e) { toast(e.message, true); }
 };
 
+// ------------------------------------------------------------ телефоны
+let phonesKey = null;
+const tgLink = bot => `<a href="https://t.me/${esc(bot)}" target="_blank" rel="noopener">@${esc(bot)}</a>`;
+function renderPhones(force) {
+  if (!S || S.viewer || !S.telegram) return;
+  const tg = S.telegram, ph = S.phone, lim = S.config.alert_min;
+  const key = JSON.stringify([tg, ph, lim]);
+  if (!force && key === phonesKey) return;   // не перерисовываем, пока человек вводит токен
+  phonesKey = key;
+
+  let h = `<h2>Уведомления в Telegram</h2>
+    <p class="lead">Turnly напишет, когда гости ждут официанта дольше ${String(lim).replace(".", ",")} мин, и если пропадёт видео с камеры.</p>`;
+  if (tg.connected) {
+    h += `<div class="state on"><i></i>Подключено: ${esc(tg.chat)}</div>
+      <p class="mut">Сообщения приходят от бота ${tgLink(tg.bot)}. Чтобы они шли в общий чат официантов,
+        добавьте бота в этот чат и подключите заново.</p>
+      <div class="row"><button class="btn ink" id="tgTest">Отправить проверку</button><button class="btn quiet" id="tgOff">Отключить</button></div>`;
+  } else {
+    const has = !!tg.bot;
+    h += `<ol class="how">
+      <li class="${has ? "done" : ""}"><div>Откройте в Telegram <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a>,
+        отправьте ему <b>/newbot</b> и придумайте боту имя.</div></li>
+      <li class="${has ? "done" : "cur"}"><div>BotFather пришлёт токен: длинную строку с двоеточием. Вставьте её сюда.
+        ${has ? `<p class="mut">Бот ${tgLink(tg.bot)} найден.</p>` :
+        `<div class="field"><input type="text" id="tgToken" placeholder="123456789:AAH…" spellcheck="false" autocomplete="off" aria-label="Токен бота">
+          <button class="btn ink" id="tgSave">Подключить</button></div>`}</div></li>
+      <li class="${has ? "cur" : "later"}"><div>Откройте ${has ? tgLink(tg.bot) : "бота"} и нажмите «Start».
+        Если сообщения нужны в общем чате официантов, добавьте бота туда.
+        ${has ? `<div class="field"><button class="btn ink" id="tgFind">Готово, проверить</button>
+          <button class="btn quiet" id="tgOff">Начать заново</button></div>` : ""}</div></li>
+    </ol>`;
+  }
+  if (tg.error) h += `<p class="perr">${esc(cap(tg.error))}</p>`;
+  $("tgCard").innerHTML = h;
+
+  h = `<h2>Зал на телефоне</h2>
+    <p class="lead">Список «Кто ждёт» и видео на телефоне администратора или официанта.
+      Телефон должен быть в том же Wi-Fi, что и этот компьютер.</p>`;
+  if (!ph.running) {
+    h += `<div class="row" style="margin-top:0"><button class="btn ink" id="phOn">Включить</button></div>
+      ${ph.error ? `<p class="perr">${esc(cap(ph.error))}</p>` : ""}
+      <p class="pnote">С телефона можно только смотреть зал и отчёты. Настраивать, запускать и останавливать анализ можно только на этом компьютере.</p>`;
+  } else if (!ph.url) {
+    h += `<div class="state bad"><i></i>Компьютер не подключён к сети</div>
+      <p class="mut">Подключите его к Wi-Fi кафе, и здесь появится код для телефона.</p>
+      <div class="row"><button class="btn quiet" id="phOff">Выключить</button></div>`;
+  } else {
+    h += `<div class="state on"><i></i>Включено</div>
+      <div class="access">
+        <div class="qr"><img src="/api/phone-qr.svg?${encodeURIComponent(ph.url + ph.pin)}" alt="QR-код для входа с телефона"></div>
+        <dl><div><dt>Наведите камеру телефона на код или откройте адрес</dt><dd>${esc(ph.url)}</dd></div>
+          <div><dt>и введите код</dt><dd class="pin">${esc(ph.pin.slice(0, 3) + " " + ph.pin.slice(3))}</dd></div></dl>
+      </div>
+      <div class="row"><button class="btn" id="phReset">Сменить код</button><button class="btn quiet" id="phOff">Выключить</button></div>
+      <p class="pnote">«Сменить код» выведет все телефоны, которые уже вошли. Если Mac спросит, разрешить ли входящие подключения, нажмите «Разрешить».</p>`;
+  }
+  $("phCard").innerHTML = h;
+
+  const act = (id, fn) => { const b = $(id); if (b) b.onclick = async () => {
+    const t = b.textContent; b.disabled = true;
+    try { await fn(b); } catch (e) { toast(cap(e.message), true); }
+    finally { b.disabled = false; b.textContent = t; await poll(); renderPhones(true); }
+  }; };
+  act("tgSave", async b => { const v = $("tgToken").value.trim(); if (!v) throw new Error("вставьте токен от BotFather");
+    b.textContent = "Проверяю…"; await api("/api/telegram", {token: v}); });
+  act("tgFind", async b => { b.textContent = "Проверяю…"; await api("/api/telegram/find");
+    toast("Готово: в Telegram пришло первое сообщение"); });
+  act("tgTest", async () => { await api("/api/telegram/test"); toast("Отправлено, проверьте Telegram"); });
+  act("tgOff", async () => { if (tg.connected && !confirm("Отключить уведомления в Telegram?")) return; await api("/api/telegram/off"); });
+  act("phOn", async b => { b.textContent = "Включаю…"; await api("/api/phone", {enabled: true}); });
+  act("phOff", async () => { await api("/api/phone", {enabled: false}); });
+  act("phReset", async () => { if (!confirm("Сменить код? Все телефоны выйдут, войти можно будет с новым кодом.")) return;
+    await api("/api/phone/reset"); toast("Код сменён"); });
+  if ($("tgToken")) $("tgToken").onkeydown = e => { if (e.key === "Enter") $("tgSave").click(); };
+}
+
 // ------------------------------------------------------------ отчёты
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -627,7 +762,7 @@ $("report").onload = () => { try { const d = $("report").contentDocument;
   $("report").style.height = d.documentElement.scrollHeight + 2 + "px"; } catch (e) {} };
 $("rShow").onclick = () => showReport($("rDate").value || today());
 
-poll().then(() => { if (!hasZones()) showTab("setup"); });
+poll().then(() => { if (!hasZones() && !S.viewer) showTab("setup"); });
 setInterval(poll, 1000);
 </script>
 </body>
