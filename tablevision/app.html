@@ -915,7 +915,8 @@ $("rYesterday").onclick = () => { const d = new Date(); d.setDate(d.getDate() - 
   $("rFrom").value = "00:00"; $("rTo").value = ""; showReport(ymd(d)); };
 // отчёт той же программы — подгоняем высоту рамки под содержимое, чтобы не было второй прокрутки
 $("report").onload = () => { try { const d = $("report").contentDocument;
-  $("report").style.height = d.documentElement.scrollHeight + 2 + "px"; } catch (e) {} };
+  const fit = () => { $("report").style.height = Math.ceil(d.body.getBoundingClientRect().height) + 2 + "px"; };  // body, не documentElement: тот не меньше самого iframe и не даёт ему сжаться
+  fit(); new ResizeObserver(fit).observe(d.body); } catch (e) {} };
 $("rShow").onclick = () => showReport($("rDate").value || today());
 
 poll().then(() => { if (!hasZones() && !S.viewer) openInstaller(); });

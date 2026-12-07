@@ -57,6 +57,16 @@ def test_shift_html(tmp_path):
     assert "4 компании, 10 гостей" in html
     assert "2 раза гости ждали официанта дольше 5 минут" in html
     assert "К 1 компании официант так и не подошёл" in html
+    # день по часам: столбик на каждый час — кнопка, под графиком подробности этого часа
+    assert html.count('class="col') == 2 and html.count('<section class="hour"') == 2
+    assert html.count('aria-pressed="true"') == 1 and html.count(" hidden>") == 1   # открыт один час
+    noon = html[html.index('id="hour-0"'):html.index('id="hour-1"')]
+    assert "С 12:00 до 13:00" in noon and "2 компании, 5 гостей" in noon
+    assert "Дольше всех ждал" not in noon                  # одно ожидание — не с кем сравнивать
+    assert "официант через 2 минуты" in noon and "официант не подошёл" in noon
+    assert "Камера не работала с 12:20 до 12:30" in noon
+    one = html[html.index('id="hour-1"'):]
+    assert "сели до включения" in one and "официант через 10 минут" in one
 
 
 def test_empty_period(tmp_path):
