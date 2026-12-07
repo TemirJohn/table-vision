@@ -29,6 +29,7 @@ from tablevision.live import LiveOptions, LiveRunner
 from tablevision.shift import load_shift, render_shift, summarize
 from tablevision import youtube
 from tablevision.source import FrameSource
+from tablevision import demo
 from tablevision.telegram import Notifier, TelegramError, check_token, find_chat
 
 def secrets_id() -> str:
@@ -79,8 +80,10 @@ def yolo_people(models_dir: Path) -> Callable:
 class App:
     def __init__(self, root: Path, data: Path, detector_factory: Callable[[str], Callable] | None = None,
                  tables_finder: Callable[[list, str], dict] | None = None,
-                 people_finder: Callable | None = None, embedder: Callable | None = None):
+                 people_finder: Callable | None = None, embedder: Callable | None = None, demo: bool = False):
         self.root, self.data = root.resolve(), data.resolve()
+        self.demo = demo                      # демо: запись по кругу, без Telegram и телефона
+        self._demo_proc = None                # демо, запущенное кнопкой из настоящего Turnly
         (self.data / "uploads").mkdir(parents=True, exist_ok=True)
         self.cfg_path = self.data / "config.json"
         self.lock = threading.RLock()
@@ -287,7 +290,7 @@ class App:
             if self._stop_req:
                 return
             self.message = "подключаюсь к источнику…"
-            src = FrameSource(self.source_string())
+            src = FrameSource(self.source_string(), loop_file=self.demo)
             # LiveRunner создаём в этом потоке: соединение SQLite нельзя передавать между потоками
             staff_model = StaffModel.from_examples(self.staff_examples)
             runner = LiveRunner(src, partial(TableAnalytics, zones, Params(), staff_model=staff_model), detect, self.data,
@@ -395,6 +398,8 @@ class App:
         return (tg["token"], tg["chat_id"]) if tg.get("token") and tg.get("chat_id") else None
 
     def telegram_connect(self, token: str) -> None:
+        if self.demo:
+            raise RuntimeError("в демо Telegram не подключается")
         token = str(token or "").strip()
         bot = check_token(token)
         with self.lock:
@@ -481,6 +486,8 @@ class App:
 
     # ---------------------------------------------------------------- телефон
     def phone_start(self) -> None:
+        if self.demo:
+            raise RuntimeError("в демо зал на телефоне не включается")
         with self.lock:
             ph = self.cfg.setdefault("phone", {})
             ph.setdefault("key", phone.new_key())
@@ -570,7 +577,7 @@ class App:
                 state = None
         z = self.zones_for_source()
         common = {"phase": self.phase, "state": state, "has_db": (self.data / "tablevision.db").exists(),
-                  "source_label": self.source_label(), "today": self.today()}
+                  "source_label": self.source_label(), "today": self.today(), "demo": self.demo}
         if viewer:  # телефону — только то, что нужно для «Зала»: без адреса камеры, токенов и ключей
             return {**common, "viewer": True, "message": "" if "://" in self.message else self.message,
                     "zones": {"zones": {k: [] for k in z["zones"]}} if z else None,
@@ -593,7 +600,34 @@ class App:
             return "<p style='font:16px sans-serif;padding:24px'>Данных пока нет — запустите анализ.</p>"
         start, end = period(q.get("date") or None, q.get("from") or None, q.get("to") or None, datetime.now())
         data = load_shift(db, start.timestamp(), end.timestamp())
-        return render_shift(data, summarize(data, alert_wait_s=self.cfg["alert_min"] * 60))
+        return render_shift(data, summarize(data, alert_wait_s=self.cfg["alert_min"] * 60), demo=self.demo)
+
+    # ---------------------------------------------------------------- демо из настоящего Turnly
+    DEMO_PORT = 8100
+
+    def demo_launch(self) -> str:
+        """Запустить демо отдельной программой (свои данные, свой порт) и вернуть адрес."""
+        import subprocess
+        import sys
+        import urllib.request
+        url = f"http://127.0.0.1:{self.DEMO_PORT}"
+        if self._demo_proc is None or self._demo_proc.poll() is not None:
+            self._demo_proc = subprocess.Popen(
+                [sys.executable, str(self.root / "app.py"), "--demo", "--no-browser", "--port", str(self.DEMO_PORT)],
+                cwd=self.root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(url + "/api/status", timeout=1).close()
+                return url
+            except OSError:
+                if self._demo_proc.poll() is not None:
+                    raise RuntimeError(f"демо не запустилось: порт {self.DEMO_PORT} занят или нет записи {demo.VIDEO}")
+                time.sleep(0.3)
+        raise RuntimeError("демо запускается слишком долго, попробуйте ещё раз")
+
+    def demo_close(self) -> None:
+        if self._demo_proc and self._demo_proc.poll() is None:
+            self._demo_proc.terminate()
 
 
 # -------------------------------------------------------------------- HTTP
@@ -744,6 +778,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.telegram_test()
             elif u.path == "/api/telegram/off":
                 self.app.telegram_off()
+            elif u.path == "/api/demo":
+                return self._json({"url": self.app.demo_launch()})
             elif u.path == "/api/morning":
                 self.app.set_morning(self._body())
             elif u.path == "/api/morning/test":
@@ -806,18 +842,26 @@ def serve(app: App, host="127.0.0.1", port=8000, tries=10) -> ThreadingHTTPServe
     raise SystemExit(f"порты {port}–{port + tries - 1} заняты")
 
 
-def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
-    app = App(root, root / "live")
+def main(root: Path, port: int = 8000, open_browser: bool = True, demo_mode: bool = False) -> None:
+    if demo_mode:
+        demo.prepare(root, root / "live" / "demo")
+        app = App(root, root / "live" / "demo", demo=True)
+    else:
+        app = App(root, root / "live")
     httpd = serve(app, port=port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}"
-    print(f"\n  Turnly работает: {url}\n  Не закрывайте это окно. Выход — Ctrl+C или закрыть окно.\n", flush=True)
-    if (app.cfg.get("phone") or {}).get("enabled"):
+    print(f"\n  Turnly{' (демо)' if demo_mode else ''} работает: {url}\n"
+          f"  Не закрывайте это окно. Выход — Ctrl+C или закрыть окно.\n", flush=True)
+    if demo_mode:
+        app.start()
+    elif (app.cfg.get("phone") or {}).get("enabled"):
         try:
             app.phone_start()
             print(f"  Зал на телефоне: {app.phone_url() or 'нет сети'}\n", flush=True)
         except RuntimeError as e:
             print(f"  Зал на телефоне не включился: {e}\n", flush=True)
-    threading.Thread(target=app._morning_loop, name="morning", daemon=True).start()
+    if not demo_mode:
+        threading.Thread(target=app._morning_loop, name="morning", daemon=True).start()
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:
@@ -826,6 +870,7 @@ def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
         pass
     finally:
         app.stop()
+        app.demo_close()
         app.phone_stop(keep_setting=True)
         for _ in range(50):  # дать сохранить открытые посадки
             if app.phase not in ("starting", "running", "stopping"):

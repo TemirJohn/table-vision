@@ -115,10 +115,10 @@ def plural(n: int, one: str, few: str, many: str) -> str:
 
 
 def _mins(sec) -> str:
-    """Длительность словами: «меньше минуты», «4 минуты», «1 ч 10 мин»."""
+    """Длительность словами: «20 секунд», «4 минуты», «1 ч 10 мин»."""
+    if sec < 59.5:
+        return plural(max(1, int(round(sec / 5)) * 5 if sec >= 10 else int(round(sec))), "секунду", "секунды", "секунд")
     m = int(round(sec / 60))
-    if m < 1:
-        return "меньше минуты"
     if m >= 60:
         return f"{m // 60} ч {m % 60:02d} мин"
     return plural(m, "минуту", "минуты", "минут")
@@ -133,8 +133,8 @@ def _limit(sec) -> str:
 
 
 def _after(sec) -> str:
-    """«через 4 минуты» / «меньше чем через минуту»."""
-    return "меньше чем через минуту" if sec < 60 else f"через {_mins(sec)}"
+    """«через 4 минуты» / «через 20 секунд»."""
+    return f"через {_mins(sec)}"
 
 
 def _table_word(name: str) -> str:
@@ -268,7 +268,7 @@ def _hour_panel(i: int, h: float, sessions: list[dict], s: dict, on: bool) -> st
             f'<h3>С {_clock(h)} до {_clock(h + 3600)}</h3>{body}</section>')
 
 
-def render_shift(data: dict, s: dict, title: str = "Отчёт") -> str:
+def render_shift(data: dict, s: dict, title: str = "Отчёт", demo: bool = False) -> str:
     k = s["kpi"]
     s = {**s, "_sessions": data["sessions"]}
     period = _period_text(data["from"], data["to"])
@@ -365,6 +365,7 @@ def render_shift(data: dict, s: dict, title: str = "Отчёт") -> str:
 *{{box-sizing:border-box}}body{{margin:0;font:500 16px/1.5 "Manrope",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--card);color:var(--ink);font-feature-settings:"tnum" 1}}
 main{{max-width:880px;margin:0 auto;padding:36px 32px 56px}}
 .day{{color:var(--mut);font-weight:700;margin:0}}
+.demo{{margin:0 0 22px;padding:12px 16px;border-radius:12px;background:var(--paper);color:var(--mut);font-size:14.5px}}
 h1{{font-size:40px;line-height:1.1;font-weight:800;letter-spacing:-.03em;margin:6px 0 8px}}
 .sub{{font-size:19px;color:var(--mut);margin:0;max-width:52ch}}
 h2{{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:44px 0 16px}}
@@ -411,6 +412,7 @@ th{{color:var(--mut);font-weight:600;font-size:12.5px}}.num{{text-align:right}}.
 @media (max-width:640px){{main{{padding:24px 18px 40px}}h1{{font-size:30px}}.sub{{font-size:17px}}.chart{{gap:3px}}.col .v{{font-size:10px}}.hour{{padding:18px}}
   .who li{{grid-template-columns:46px 1fr auto;gap:2px 10px}}.who li .w{{grid-column:2/4}}.who li .d{{display:none}}}}
 </style></head><body><main>
+{'<p class="demo">Пример отчёта для демо: история за неделю выдумана, сегодняшние гости — с записи чужого кафе.</p>' if demo else ""}
 <p class="day">{escape(period)}</p>
 <h1>{escape(head)}</h1>
 <p class="sub">{escape(sub)}</p>
