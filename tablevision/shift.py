@@ -104,50 +104,152 @@ def _pct(x):
     return "—" if x is None else f"{x * 100:.0f}%"
 
 
-def render_shift(data: dict, s: dict, title: str = "Отчёт за смену") -> str:
+MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
+          "ноября", "декабря"]
+WEEKDAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+
+
+def plural(n: int, one: str, few: str, many: str) -> str:
+    a, b = n % 10, n % 100
+    return f"{n} " + (one if a == 1 and b != 11 else few if 2 <= a <= 4 and not 12 <= b <= 14 else many)
+
+
+def _mins(sec) -> str:
+    """Длительность словами: «меньше минуты», «4 минуты», «1 ч 10 мин»."""
+    m = int(round(sec / 60))
+    if m < 1:
+        return "меньше минуты"
+    if m >= 60:
+        return f"{m // 60} ч {m % 60:02d} мин"
+    return plural(m, "минуту", "минуты", "минут")
+
+
+def _limit(sec) -> str:
+    """Порог словами, точно: «30 секунд», «5 минут», «2,5 минуты»."""
+    if sec < 60:
+        return plural(int(round(sec)), "секунду", "секунды", "секунд")
+    m = sec / 60
+    return plural(int(m), "минуту", "минуты", "минут") if m == int(m) else f"{m:g}".replace(".", ",") + " минуты"
+
+
+def _after(sec) -> str:
+    """«через 4 минуты» / «меньше чем через минуту»."""
+    return "меньше чем через минуту" if sec < 60 else f"через {_mins(sec)}"
+
+
+def _table_word(name: str) -> str:
+    """«Стол 4» / «T4» -> «столу 4»; иначе «столу «Окно»»."""
+    import re
+    m = re.fullmatch(r"\D*?(\d+)", name.strip())
+    return f"столу {m.group(1)}" if m else f"столу «{name}»"
+
+
+def _table_gen(name: str) -> str:
+    import re
+    m = re.fullmatch(r"\D*?(\d+)", name.strip())
+    return f"стола {m.group(1)}" if m else f"стола «{name}»"
+
+
+def findings(s: dict) -> list[tuple[str, str]]:
+    """Выводы для владельца простыми словами: [(тон, текст)], тон — bad / good / info."""
+    k, out = s["kpi"], []
+    lim = s["alert_wait_s"]
+    if not k["sessions"]:
+        return out
+    ss = s["_sessions"]
+    seen = [x for x in ss if not x["started_before_start"]]
+    long_tables = {}
+    for x in seen:
+        w = x["time_to_first_visit_s"]
+        if (w is not None and w >= lim) or (x["staff_visits"] == 0 and x["duration_s"] >= lim):
+            long_tables[x["table_name"]] = long_tables.get(x["table_name"], 0) + 1
+    n_long = sum(long_tables.values())
+    if n_long:
+        worst = max(long_tables, key=long_tables.get)
+        tail = f" Чаще всего у {_table_gen(worst)}." if len(long_tables) > 1 and long_tables[worst] > 1 else \
+            (f" Это у {_table_gen(worst)}." if len(long_tables) == 1 else "")
+        out.append(("bad", f"{plural(n_long, 'раз', 'раза', 'раз')} гости ждали официанта дольше {_limit(lim)}.{tail}"))
+    elif seen:
+        out.append(("good", f"Ни разу гости не ждали официанта дольше {_limit(lim)}."))
+    if k["never"]:
+        out.append(("bad", f"К {plural(k['never'], 'компании', 'компаниям', 'компаниям')} официант так и не подошёл."))
+
+    hours = [h for h in s["hours"] if s["wait_by_hour"].get(h) is not None
+             and sum(1 for x in seen if _hour(x["start_ts"]) == h) >= 2]
+    if hours and k["wait_avg"]:
+        h = max(hours, key=lambda h: s["wait_by_hour"][h])
+        w = s["wait_by_hour"][h]
+        if w >= max(lim / 2, 1.3 * k["wait_avg"]):
+            out.append(("bad", f"Тяжелее всего было с {_clock(h)} до {_clock(h + 3600)}: "
+                               f"официанта ждали в среднем {_mins(w)}. В это время нужен ещё один человек в зале."))
+    busy = [h for h in s["hours"] if s["guests_by_hour"].get(h)]
+    if len(busy) >= 2:
+        h = max(busy, key=lambda h: s["guests_by_hour"][h])
+        out.append(("info", f"Больше всего гостей пришло с {_clock(h)} до {_clock(h + 3600)}: "
+                            f"{plural(s['guests_by_hour'][h], 'человек', 'человека', 'человек')}."))
+    if len(s["per_table"]) >= 3:
+        idle = [t for t in s["per_table"] if t["busy"] is not None and t["busy"] < 0.2]
+        if idle and len(idle) < len(s["per_table"]):
+            t = min(idle, key=lambda t: t["busy"])
+            how = "ни разу не занимали" if t["busy"] < 0.005 else f"почти не занимали: {_pct(t['busy'])} времени"
+            out.append(("info", f"{t['table']} {how}. Возможно, место неудобное."))
+    return out
+
+
+def _hour(ts):
+    return datetime.fromtimestamp(ts).replace(minute=0, second=0, microsecond=0).timestamp()
+
+
+def _period_text(t0: float, t1: float) -> str:
+    d0, d1 = datetime.fromtimestamp(t0), datetime.fromtimestamp(t1)
+    day = f"{WEEKDAYS[d0.weekday()]}, {d0.day} {MONTHS[d0.month - 1]}"
+    whole = d0.hour == d0.minute == 0 and (d1 - d0).total_seconds() >= 86400 - 60
+    if whole:
+        return day
+    if d0.date() == d1.date() or (d1 - d0).total_seconds() <= 86400:
+        return f"{day}, {d0:%H:%M}–{d1:%H:%M}"
+    return f"{day} – {d1.day} {MONTHS[d1.month - 1]}"
+
+
+def render_shift(data: dict, s: dict, title: str = "Отчёт") -> str:
     k = s["kpi"]
-    d0, d1 = datetime.fromtimestamp(data["from"]), datetime.fromtimestamp(data["to"])
-    period = (f"{d0:%d.%m.%Y}, {d0:%H:%M}–{d1:%H:%M}" if d0.date() == d1.date()
-              else f"{d0:%d.%m.%Y %H:%M} – {d1:%d.%m.%Y %H:%M}")
-    alert_min = s["alert_wait_s"] / 60
+    s = {**s, "_sessions": data["sessions"]}
+    period = _period_text(data["from"], data["to"])
+    am = f"{s['alert_wait_s'] / 60:g}".replace(".", ",")
 
-    am = f"{alert_min:g}".replace(".", ",")
-
-    def stat(v, label, warn=False):
-        return f'<div class="stat{" warn" if warn else ""}"><b>{v}</b><span>{label}</span></div>'
-
-    if k["wait_avg"] is not None:
-        lead = (f'<div class="lead"><b>{_dur(k["wait_avg"])}</b><p>столько в среднем гости ждали первого подхода '
-                f'официанта. Дольше всех: {_dur(k["wait_max"])}.</p></div>')
+    if k["sessions"]:
+        head = plural(k["sessions"], "компания", "компании", "компаний")
+        head += f", {plural(k['guests'], 'гость', 'гостя', 'гостей')}" if k["guests"] else ""
+        sub = (f"Официант подходил в среднем {_after(k['wait_avg'])}." if k["wait_avg"] is not None
+               else "Подходов официанта Turnly не заметил.")
     else:
-        lead = '<div class="lead"><p>За этот период нет посадок, к которым подходил официант.</p></div>'
-    cards = lead + '<div class="stats">' + "".join([
-        stat(k["sessions"], f"посадок, гостей {k['guests']}"),
-        stat(k["long_wait"], f"ждали дольше {am} мин", k["long_wait"] > 0),
-        stat(k["never"], f"без подхода за {am} мин и больше", k["never"] > 0),
-        stat(_dur(k["stay_avg"]), "в среднем за столом"),
-        stat(_pct(k["busy_avg"]), "средняя загрузка столов"),
-        stat(_hours(k["covered_min"]), "камера работала" + (", были перерывы" if s["gaps"] else "")),
-    ]) + "</div>"
+        head, sub = "Гостей не было", "Или Turnly в это время не следил за залом."
 
-    # тепловая карта загрузки: строки — столы, столбцы — часы
-    if s["hours"]:
-        head = "".join(f"<th>{_clock(h)}</th>" for h in s["hours"])
-        rows = []
-        for z in s["tables"]:
-            cells = ""
-            for h in s["hours"]:
-                v = s["busy_by_hour"].get(h, {}).get(z)
-                cells += (f'<td class="hm{" dark" if v > .55 else ""}" style="--a:{max(v, .04):.2f}" title="{escape(z)}, {_clock(h)}: занят {_pct(v)}">'
-                          f'{_pct(v)}</td>' if v is not None else '<td class="hm none"></td>')
-            rows.append(f"<tr><th class=rowh>{escape(z)}</th>{cells}</tr>")
-        waits = "".join(f"<td class=num>{_dur(s['wait_by_hour'][h])}</td>" for h in s["hours"])
-        guests = "".join(f"<td class=num>{s['guests_by_hour'][h] or '·'}</td>" for h in s["hours"])
-        heat = (f'<div class="scroll"><table class="heat"><thead><tr><th></th>{head}</tr></thead><tbody>'
-                f'{"".join(rows)}<tr class=sep><th class=rowh>гостей сели</th>{guests}</tr>'
-                f'<tr><th class=rowh>ждали подхода</th>{waits}</tr></tbody></table></div>')
-    else:
-        heat = '<p class="muted">Нет данных за период.</p>'
+    tone_dot = {"bad": "bad", "good": "good", "info": "info"}
+    items = "".join(f'<li class="{tone_dot[t]}"><i></i><p>{escape(x)}</p></li>' for t, x in findings(s))
+    notes = f'<h2>Что заметил Turnly</h2><ul class="find">{items}</ul>' if items else ""
+
+    # день по часам: высота — гости, цвет — как долго ждали официанта
+    bars = ""
+    hours = [h for h in s["hours"] if s["guests_by_hour"].get(h) or s["wait_by_hour"].get(h) is not None]
+    if hours:
+        top = max(s["guests_by_hour"].get(h, 0) for h in hours) or 1
+        cols, h = [], hours[0]
+        span = []
+        while h <= hours[-1]:                  # все часы подряд, пустые тоже: иначе график врёт о времени
+            span.append(h)
+            h = _hour(h + 5400)
+        for h in span:
+            g, w = s["guests_by_hour"].get(h, 0), s["wait_by_hour"].get(h)
+            cls = "" if w is None else "late" if w >= s["alert_wait_s"] else "slow" if w >= s["alert_wait_s"] / 2 else "ok"
+            tip = f"{_clock(h)}–{_clock(h + 3600)}: {plural(g, 'гость', 'гостя', 'гостей')}" + \
+                  (f", ждали официанта в среднем {_mins(w)}" if w is not None else "")
+            cols.append(f'<div class="col" title="{escape(tip)}"><span class="v">{g or ""}</span>'
+                        f'<div class="bar {cls}" style="height:{max(4, 100 * g / top):.0f}%"></div>'
+                        f'<span class="h">{datetime.fromtimestamp(h):%H}</span></div>')
+        bars = (f'<h2>День по часам</h2><div class="chart">{"".join(cols)}</div>'
+                f'<p class="legend"><span><i class="ok"></i>подходили быстро</span><span><i class="slow"></i>ждали дольше {_limit(s["alert_wait_s"] / 2)}</span>'
+                f'<span><i class="late"></i>ждали дольше {_limit(s["alert_wait_s"])}</span><span>Высота столбика — сколько гостей пришло за час</span></p>')
 
     per_table = "".join(
         f"<tr><td><b>{escape(t['table'])}</b></td><td class=num>{t['sessions']}</td><td class=num>{t['guests']}</td>"
@@ -172,62 +274,68 @@ def render_shift(data: dict, s: dict, title: str = "Отчёт за смену")
 
     gaps = ""
     if s["gaps"]:
-        items = "".join(f"<li>{_clock(a)} – {_clock(b)} ({_dur(b - a)})</li>" for a, b in s["gaps"])
-        gaps = (f'<h2>Камера не работала</h2><div class="panel"><ul class="gaps">{items}</ul>'
-                f'<p class="muted">Посадки на границах перерывов помечены «посадку/уход не видели».</p></div>')
+        li = "".join(f"<li>{_clock(a)} – {_clock(b)} ({_dur(b - a)})</li>" for a, b in s["gaps"])
+        gaps = f'<h3>Камера не работала</h3><ul class="gaps">{li}</ul>'
+
+    details = ""
+    if k["sessions"] or s["gaps"]:
+        details = f"""<details><summary>Подробно: каждый стол и каждая компания</summary>
+<h3>По столам</h3>
+<div class="scroll"><table><thead><tr><th>Стол</th><th class=num>Компаний</th><th class=num>Гостей</th>
+<th class=num>Занят</th><th class=num>Ждали официанта</th><th class=num>Сидели</th><th class=num>Не подошли</th></tr></thead>
+<tbody>{per_table or '<tr><td colspan=7 class=muted>Нет данных</td></tr>'}</tbody></table></div>
+{gaps}
+<h3>Все компании</h3>
+<div class="scroll"><table><thead><tr><th>Стол</th><th>Сели</th><th>Ушли</th><th class=num>Сидели</th>
+<th class=num>Гостей</th><th class=num>Подходов</th><th class=num>Ждали официанта</th><th></th></tr></thead>
+<tbody>{''.join(srows) or '<tr><td colspan=8 class=muted>Нет</td></tr>'}</tbody></table></div>
+<p class="muted">Красным — где ждали официанта дольше {am} мин или он так и не подошёл.</p>
+</details>"""
 
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)}, {escape(period)}</title>
+<title>{escape(title)}: {escape(period)}</title>
 <style>
 @font-face{{font-family:"Manrope";src:url(/static/Manrope.ttf) format("truetype");font-weight:200 800}}
-:root{{--paper:#f3f3f5;--card:#fff;--ink:#16171c;--mut:#6b6e78;--faint:#9a9ca5;--line:#e2e3e8;--soft:#ebebef;--red:#e3262b;--heat:22,23,28}}
-@media (prefers-color-scheme:dark){{:root{{--paper:#101114;--card:#1a1b20;--ink:#f1f1f4;--mut:#a0a3ad;--faint:#70737d;--line:#2b2d34;--soft:#24262c;--heat:241,241,244}}}}
-*{{box-sizing:border-box}}body{{margin:0;font:500 15px/1.5 "Manrope",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--card);color:var(--ink);font-feature-settings:"tnum" 1}}
-main{{max-width:1040px;margin:0 auto;padding:36px 32px 60px}}
-.kicker{{color:var(--mut);font-weight:700;margin:0}}
-h1{{font-size:30px;font-weight:800;letter-spacing:-.02em;margin:2px 0 4px}}
-h2{{font-size:19px;font-weight:800;letter-spacing:-.01em;margin:44px 0 14px}}
-.sub{{color:var(--faint);font-size:13px;margin:0 0 28px}}
-.lead{{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:22px 24px;background:var(--paper);border-radius:20px}}
-.lead b{{font-size:64px;line-height:1;font-weight:800;letter-spacing:-.04em}}
-.lead p{{margin:0;max-width:40ch;color:var(--mut);font-size:16px}}
-.stats{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 28px;margin-top:24px}}
-.stat b{{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em}}
-.stat span{{color:var(--mut);font-size:13.5px}}
-.stat.warn b,.stat.warn span{{color:var(--red)}}
-.panel{{border-top:1px solid var(--line);padding-top:6px}}
+:root{{--paper:#f3f3f5;--card:#fff;--ink:#16171c;--mut:#6b6e78;--faint:#9a9ca5;--line:#e2e3e8;--soft:#ebebef;
+  --red:#e3262b;--amber:#d97706;--green:#15803d;--bar:#c9cad1}}
+@media (prefers-color-scheme:dark){{:root{{--paper:#101114;--card:#1a1b20;--ink:#f1f1f4;--mut:#a0a3ad;--faint:#70737d;--line:#2b2d34;--soft:#24262c;--green:#4ade80;--bar:#4a4c55}}}}
+*{{box-sizing:border-box}}body{{margin:0;font:500 16px/1.5 "Manrope",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--card);color:var(--ink);font-feature-settings:"tnum" 1}}
+main{{max-width:880px;margin:0 auto;padding:36px 32px 56px}}
+.day{{color:var(--mut);font-weight:700;margin:0}}
+h1{{font-size:40px;line-height:1.1;font-weight:800;letter-spacing:-.03em;margin:6px 0 8px}}
+.sub{{font-size:19px;color:var(--mut);margin:0;max-width:52ch}}
+h2{{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:44px 0 16px}}
+h3{{font-size:16px;font-weight:800;margin:28px 0 10px}}
+.find{{list-style:none;margin:0;padding:0;display:grid;gap:4px}}
+.find li{{display:grid;grid-template-columns:14px 1fr;gap:14px;align-items:baseline;padding:14px 18px;border-radius:14px;background:var(--paper)}}
+.find li i{{width:10px;height:10px;border-radius:50%;background:var(--faint);transform:translateY(-1px)}}
+.find li.bad i{{background:var(--red)}}.find li.good i{{background:var(--green)}}
+.find p{{margin:0;font-size:17px;max-width:60ch}}
+.chart{{display:flex;align-items:flex-end;gap:6px;height:180px;padding-top:22px;border-bottom:1px solid var(--line)}}
+.col{{flex:1;min-width:18px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}}
+.col .bar{{width:100%;max-width:44px;border-radius:6px 6px 0 0;background:var(--bar)}}
+.bar.ok{{background:var(--ink)}}.bar.slow{{background:var(--amber)}}.bar.late{{background:var(--red)}}
+.col .v{{font-size:12px;font-weight:700;color:var(--mut);margin-bottom:4px}}
+.col .h{{position:absolute;bottom:-24px;font-size:12px;color:var(--faint)}}
+.legend{{display:flex;flex-wrap:wrap;gap:6px 18px;margin:34px 0 0;font-size:13px;color:var(--mut)}}
+.legend i{{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}}
+.legend i.ok{{background:var(--ink)}}.legend i.slow{{background:var(--amber)}}.legend i.late{{background:var(--red)}}
+details{{margin-top:44px;border-top:1px solid var(--line);padding-top:16px}}
+summary{{cursor:pointer;font-weight:800;font-size:16px}}
 .scroll{{overflow-x:auto}}
 table{{width:100%;border-collapse:collapse;font-size:14px}}th,td{{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}}
 th{{color:var(--mut);font-weight:600;font-size:12.5px}}.num{{text-align:right}}.muted{{color:var(--mut);font-size:13px}}
-.heat{{width:auto;border-spacing:3px;border-collapse:separate}}.heat th,.heat td{{text-align:center;border-bottom:0;padding:6px 4px;white-space:nowrap}}
-.heat .rowh{{text-align:left;color:var(--ink);font-weight:700;font-size:13px;padding-right:14px}}
-.hm{{background:rgba(var(--heat),var(--a));border-radius:6px;font-size:12px;min-width:54px;font-weight:700}}
-.hm.dark{{color:var(--card)}}
-.hm.none{{background:var(--soft)}}
-.heat .sep th,.heat .sep td{{padding-top:16px}}
 .warnrow td,.warnrow td b{{color:var(--red)}}
 .gaps{{margin:8px 0;padding-left:20px}}
-.note{{color:var(--mut);font-size:13px;margin-top:40px;max-width:72ch}}
-@media (max-width:640px){{.stats{{grid-template-columns:repeat(2,minmax(0,1fr))}}.lead b{{font-size:48px}}main{{padding:24px 16px 40px}}}}
+.note{{color:var(--faint);font-size:13px;margin-top:36px;max-width:70ch}}
+@media (max-width:640px){{main{{padding:24px 18px 40px}}h1{{font-size:30px}}.sub{{font-size:17px}}.chart{{gap:3px}}.col .v{{font-size:10px}}}}
 </style></head><body><main>
-<p class="kicker">{escape(title)}</p>
-<h1>{escape(period)}</h1>
-<p class="sub">Собран {datetime.now().strftime('%d.%m.%Y в %H:%M')}</p>
-<div class="cards">{cards}</div>
-<h2>Загрузка столов по часам</h2>
-<div class="panel">{heat}<p class="muted">Чем темнее клетка, тем дольше за столом сидели гости в этот час. «Ждали подхода»: сколько в среднем
-прошло от посадки до первого подхода официанта у посадок, начавшихся в этот час.</p></div>
-<h2>По столам</h2>
-<div class="panel"><table><thead><tr><th>Стол</th><th class=num>Посадок</th><th class=num>Гостей</th>
-<th class=num>Загрузка</th><th class=num>Ждали подхода</th><th class=num>Сидели</th><th class=num>Без подхода</th></tr></thead>
-<tbody>{per_table or '<tr><td colspan=7 class=muted>Нет данных</td></tr>'}</tbody></table></div>
-{gaps}
-<h2>Посадки</h2>
-<div class="panel"><table><thead><tr><th>Стол</th><th>Сели</th><th>Ушли</th><th class=num>Сидели</th>
-<th class=num>Гостей</th><th class=num>Подходов</th><th class=num>До 1-го подхода</th><th></th></tr></thead>
-<tbody>{''.join(srows) or '<tr><td colspan=8 class=muted>Посадок нет</td></tr>'}</tbody></table>
-<p class="muted">Красным отмечены посадки, где ждали первого подхода дольше {am} мин или к столу не подошли ни разу.</p></div>
-<p class="note">Гостем Turnly считает человека, который сидит у стола. Подход — когда у стола с гостями остановился кто-то другой.
-Лица не распознаются. Цифры приблизительные: это оценка по видео, а не касса.</p>
+<p class="day">{escape(period)}</p>
+<h1>{escape(head)}</h1>
+<p class="sub">{escape(sub)}</p>
+{notes}
+{bars}
+{details}
+<p class="note">Цифры приблизительные: Turnly считает по видео, а не по кассе. Лица не распознаются и видео не записывается.</p>
 </main></body></html>"""

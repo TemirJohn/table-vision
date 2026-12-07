@@ -111,8 +111,8 @@ def test_full_run_video_stop_and_report(client):
     wait_phase(client, ["idle"])
     assert (client.app.data / "tablevision.db").exists()
     code, html, _ = client(f"/report?date={date.today()}&from=00:00&to=")
-    assert code == 200 and "Отчёт за смену" in html.decode()
-    assert "Стол 1" in html.decode()            # посадка, оборванная «Стопом», сохранилась
+    assert code == 200 and 'class="day"' in html.decode()       # отчёт за сегодня открывается
+    assert client("/api/status")[1]["plan"] == {"Стол 1": [100, 100]}   # место стола для плана зала
 
 
 def test_video_end_is_reported(client):

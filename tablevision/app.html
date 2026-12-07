@@ -65,41 +65,63 @@ nav button.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1
 main{max-width:1280px;margin:0 auto;padding:28px 24px 72px}
 section{display:none}section.on{display:block}
 
-/* ---------- Зал */
-.hall{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:28px;align-items:start}
-@media (max-width:1000px){.hall{grid-template-columns:1fr;gap:20px}.queue{order:-1}}
-.video{background:#0d0e11;box-shadow:0 0 0 1px var(--line);border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
+/* ---------- Зал: фраза «к какому столу идти» + план зала */
+.gear{border:0;background:none;width:40px;height:40px;border-radius:var(--r-sm);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--mut)}
+.gear svg{width:22px;height:22px}
+.gear:hover,.gear.on{color:var(--ink);background:var(--soft)}
+.hero{padding:8px 0 26px;min-height:150px}
+.hero h1{font-size:clamp(34px,5.4vw,64px);line-height:1.02;letter-spacing:-.035em;font-weight:800}
+.hero p{font-size:clamp(17px,1.8vw,21px);color:var(--mut);margin-top:12px;max-width:52ch}
+.hero.alert h1{color:var(--red)}
+.hero.wait h1{color:var(--amber)}
+.hero.calm h1{color:var(--ink)}
+.hero .btn{margin-top:18px;height:46px;padding:0 22px;font-size:16px}
+.floor{position:relative;background:var(--card);border-radius:var(--r-lg);box-shadow:0 0 0 1px var(--line);
+  background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:22px 22px;overflow:hidden}
+.tbl{position:absolute;transform:translate(-50%,calc(var(--d) / -2));display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;width:150px}
+.tbl .top{position:relative;width:var(--d);height:var(--d);border-radius:50%;background:var(--card);
+  box-shadow:0 0 0 3px var(--ring) inset;display:flex;align-items:center;justify-content:center}
+.tbl .no{font-weight:800;font-size:calc(var(--d) * .36);letter-spacing:-.03em;color:var(--ink)}
+.tbl .chair{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--ring);transform:translate(-50%,-50%)}
+.tbl b{font-size:15px;font-weight:800;line-height:1.2;color:var(--ring-text)}
+.tbl small{font-size:12.5px;color:var(--mut);line-height:1.2;margin-top:-3px}
+.tbl{--ring:var(--ink);--ring-text:var(--ink)}
+.tbl.s-free{--ring:var(--line);--ring-text:var(--faint)}
+.tbl.s-free .top{box-shadow:0 0 0 2px var(--line) inset}.tbl.s-free .no{color:var(--faint)}
+.tbl.s-off{--ring:var(--line);--ring-text:var(--faint)}.tbl.s-off .no{color:var(--faint)}
+.tbl.s-ok{--ring:var(--green);--ring-text:var(--green)}
+.tbl.s-wait{--ring:var(--amber);--ring-text:var(--amber)}
+.tbl.s-alert{--ring:var(--red);--ring-text:var(--red)}
+.tbl.s-alert .top{background:var(--red)}.tbl.s-alert .no{color:#fff}
+.tbl.s-alert .top::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:3px solid var(--red);animation:ping 1.6s ease-out infinite}
+@keyframes ping{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(1.35)}}
+.legend-row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:14px;font-size:13.5px;color:var(--mut)}
+.legend-row i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.l-alert{background:var(--red)}.l-wait{background:var(--amber)}.l-ok{background:var(--green)}.l-free{box-shadow:0 0 0 2px var(--line) inset}
+.hallfoot{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;margin-top:26px;padding-top:18px;border-top:1px solid var(--line)}
+.hallfoot p{color:var(--ink);font-size:15px;max-width:70ch}
+.hallfoot p a{color:inherit;font-weight:700}
+.video{margin-top:18px;background:#0d0e11;box-shadow:0 0 0 1px var(--line);border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .video img{width:100%;height:100%;object-fit:contain;display:block}
 .video .ph{padding:32px;max-width:440px;text-align:center;color:#a0a3ad}
-.video .ph h3{color:#f1f1f4;font-size:20px;margin-bottom:8px}
-.video .ph .btn{margin-top:18px;color:#16171c;background:#fff;border-color:#fff}
-.summary{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:16px;align-items:baseline}
-.summary div{display:flex;align-items:baseline;gap:8px}
-.summary b{font-size:22px;font-weight:800;letter-spacing:-.02em}
-.summary span{color:var(--mut);font-size:14px}
-.src{margin-top:10px;font-size:13px;color:var(--faint)}
 
-.queue{background:var(--card);border-radius:var(--r-lg);padding:22px 8px 10px;box-shadow:0 0 0 1px var(--line)}
-.queue-h{padding:0 14px 14px;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.queue-h h2{font-size:24px}
-.queue-h span{font-size:13px;color:var(--mut)}
-.trow{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;padding:12px 14px;border-radius:var(--r-md)}
-.trow + .trow{margin-top:2px}
-.tno{width:40px;height:40px;border-radius:50%;background:var(--soft);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px}
-.tmain{min-width:0}
-.tmain b{display:block;font-weight:800;font-size:16px;letter-spacing:-.01em}
-.tmain span{display:block;color:var(--mut);font-size:13.5px;line-height:1.35;margin-top:1px}
-.tstat{font-weight:800;font-size:15px;color:var(--mut);text-align:right;white-space:nowrap}
-.trow.alert{background:var(--red-soft)}
-.trow.alert .tno{background:var(--red);color:#fff}
-.trow.alert .tmain span{color:var(--red)}
-.trow.alert .tstat{background:var(--red);color:#fff;font-size:20px;padding:4px 12px;border-radius:99px}
-.trow.staff .tno{background:var(--amber-soft);color:var(--amber)}
-.trow.staff .tstat{color:var(--amber)}
-.trow.wait .tstat{color:var(--ink)}
-.free{padding:12px 14px 8px;margin-top:6px;border-top:1px solid var(--line);font-size:13.5px;color:var(--mut)}
-.free b{color:var(--ink);font-weight:700}
-.empty{padding:0 14px 14px;color:var(--mut);font-size:14px}
+/* ---------- Настройки */
+.settings{max-width:1080px}
+.page-h{position:static!important;background:none!important;border:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;margin-bottom:24px}
+.page-h h1{font-size:30px}
+.owner{display:grid;gap:24px}
+.minutes{display:flex;flex-wrap:wrap;gap:8px}
+.minutes button{border:1px solid var(--line);background:var(--card);height:46px;padding:0 18px;border-radius:var(--r-md);font-weight:800;font-size:16px;cursor:pointer}
+.minutes button:hover{border-color:var(--faint)}
+.minutes button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.installer{margin-top:36px;border-top:1px solid var(--line)}
+.installer summary{list-style:none;cursor:pointer;padding:22px 0;display:flex;align-items:center;gap:14px}
+.installer summary::-webkit-details-marker{display:none}
+.installer summary::before{content:"";width:9px;height:9px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(-45deg);transition:transform .15s;flex:none;margin:0 4px}
+.installer[open] summary::before{transform:rotate(45deg)}
+.installer summary b{display:block;font-size:20px;font-weight:800;letter-spacing:-.01em}
+.installer summary span{color:var(--mut);font-size:14px}
+.installer .setup{padding-top:12px}
 
 /* ---------- Настройка: три шага по порядку */
 .setup{max-width:960px}
@@ -231,38 +253,54 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
   </div>
   <nav>
     <button data-tab="hall" class="on">Зал</button>
-    <button data-tab="setup" data-admin>Настройка</button>
-    <button data-tab="reports">Отчёты</button>
-    <button data-tab="phones" data-admin>Телефоны</button>
+    <button data-tab="reports">Отчёт</button>
   </nav>
   <div class="spacer"></div>
   <div class="status" id="pill"><span class="dot"></span><span id="pillText">…</span></div>
-  <button class="btn ink" id="startStop" data-admin>Запустить</button>
+  <button class="btn ink" id="startStop" data-admin>Включить</button>
+  <button class="gear" data-tab="settings" data-admin aria-label="Настройки" title="Настройки">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.5 7.5 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4-2-1.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+  </button>
 </div></header>
 
 <main>
 <!-- ============================== ЗАЛ -->
 <section id="tab-hall" class="on">
-  <div class="hall">
-    <div>
-      <div class="video" id="video"></div>
-      <div class="summary" id="kpis"></div>
-      <p class="src" id="srcLine"></p>
-    </div>
-    <aside class="queue" aria-live="polite">
-      <div class="queue-h"><h2>Кто ждёт</h2><span id="queueNote"></span></div>
-      <div id="tables"></div>
-    </aside>
+  <div class="hero" id="hero" aria-live="polite"><h1 id="heroTitle">&nbsp;</h1><p id="heroText"></p><div id="heroAct"></div></div>
+  <div class="floor" id="floor" aria-label="План зала"></div>
+  <div class="legend-row" id="legend">
+    <span><i class="l-alert"></i>пора подойти</span><span><i class="l-wait"></i>ждут официанта</span>
+    <span><i class="l-ok"></i>официант был или стоит у стола</span><span><i class="l-free"></i>свободен</span>
   </div>
+  <div class="hallfoot"><p id="todayLine"></p><button class="btn quiet" id="videoToggle">Показать видео</button></div>
+  <div class="video" id="video" hidden></div>
 </section>
 
-<!-- ============================== НАСТРОЙКА -->
-<section id="tab-setup">
-  <div class="setup">
-    <header><h1>Настройка</h1><p>Один раз. Потом достаточно нажимать «Запустить».</p></header>
+<!-- ============================== НАСТРОЙКИ -->
+<section id="tab-settings">
+  <div class="settings">
+    <header class="page-h"><h1>Настройки</h1></header>
 
+    <div class="owner">
+      <div class="pcard wait-card">
+        <h2>Сколько гости могут ждать официанта</h2>
+        <p class="lead">Дольше этого стол станет красным, а в Telegram придёт сообщение.</p>
+        <div class="minutes" id="alertPick">
+          <button data-min="2">2 мин</button><button data-min="3">3 мин</button><button data-min="5">5 мин</button>
+          <button data-min="7">7 мин</button><button data-min="10">10 мин</button>
+        </div>
+      </div>
+      <div class="pgrid">
+        <div class="pcard" id="tgCard"></div>
+        <div class="pcard" id="phCard"></div>
+      </div>
+    </div>
+
+    <details class="installer" id="installer">
+      <summary><div><b>Камера и столы</b><span>Для установщика. Настраивается один раз, когда ставят камеру.</span></div></summary>
+      <div class="setup">
     <div class="step" id="step1">
-      <span class="num">1</span><h2>Откуда видео</h2>
+      <span class="num">1</span><h2>Камера</h2>
       <div class="step-body">
         <p class="hint">Камера в кафе, камера этого компьютера или запись, чтобы проверить, как всё работает.</p>
         <div class="choices" id="srcType">
@@ -296,7 +334,7 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
     </div>
 
     <div class="step" id="step2">
-      <span class="num">2</span><h2>Обведите столы</h2>
+      <span class="num">2</span><h2>Столы</h2>
       <div class="step-body">
         <p class="hint">Кликайте по углам вокруг стола вместе со стульями, затем «Стол готов» или Enter. Так для каждого стола.
           Можно попросить Turnly найти столы самому и потом поправить.</p>
@@ -318,29 +356,8 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
       </div>
     </div>
 
-    <div class="step" id="step3">
-      <span class="num">3</span><h2>Когда подсвечивать стол</h2>
-      <div class="step-body">
-        <div class="params">
-          <div class="field">
-            <div><label for="alertMin">Гости ждут официанта дольше</label><span class="note">стол станет красным в списке «Кто ждёт»</span></div>
-            <div><input type="number" id="alertMin" min="0.5" max="120" step="0.5" style="width:84px"> мин</div>
-          </div>
-          <div class="field">
-            <div><label for="model">Точность распознавания</label><span class="note">если видео тормозит, выберите «быстрее». В первый раз модель скачается из интернета</span></div>
-            <select id="model"></select>
-          </div>
-          <div class="field">
-            <div><label for="fps">Кадров в секунду</label><span class="note">чем больше, тем точнее, но и нагрузка на компьютер выше</span></div>
-            <select id="fps"><option>3</option><option>5</option><option>8</option><option>10</option></select>
-          </div>
-        </div>
-        <div class="field" style="margin-top:12px"><button class="btn ink" id="saveParams">Сохранить</button></div>
-      </div>
-    </div>
-
     <div class="step" id="step4">
-      <span class="num">4</span><h2>Покажите, кто персонал <span class="opt">по желанию</span></h2>
+      <span class="num">3</span><h2>Сотрудники <span class="opt">по желанию</span></h2>
       <div class="step-body">
         <p class="hint">Нажмите на каждого сотрудника на кадре: официантов, администратора, бармена. Остальные люди на этом кадре
           будут считаться гостями. Хватит 3–5 разных кадров. Тогда Turnly узнаёт персонал по форме, а не только по тому, как люди ходят.</p>
@@ -357,24 +374,32 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
         <div class="staff-sum" id="sSum"></div>
       </div>
     </div>
-  </div>
-</section>
 
-<!-- ============================== ТЕЛЕФОНЫ -->
-<section id="tab-phones">
-  <div class="phones">
-    <header><h1>Телефоны</h1><p>Чтобы знать, кто ждёт, не подходя к компьютеру.</p></header>
-    <div class="pgrid">
-      <div class="pcard" id="tgCard"></div>
-      <div class="pcard" id="phCard"></div>
+    <div class="step" id="step3">
+      <span class="num">4</span><h2>Скорость работы</h2>
+      <div class="step-body">
+        <div class="params">
+          <div class="field">
+            <div><label for="model">Точность</label><span class="note">если видео тормозит, выберите «быстрее»</span></div>
+            <select id="model"></select>
+          </div>
+          <div class="field">
+            <div><label for="fps">Кадров в секунду</label><span class="note">больше — точнее, но тяжелее для компьютера</span></div>
+            <select id="fps"><option>3</option><option>5</option><option>8</option><option>10</option></select>
+          </div>
+        </div>
+        <div class="field" style="margin-top:12px"><button class="btn ink" id="saveParams">Сохранить</button></div>
+      </div>
     </div>
+      </div>
+    </details>
   </div>
 </section>
 
-<!-- ============================== ОТЧЁТЫ -->
+
 <section id="tab-reports">
   <div class="rbar">
-    <h1>Отчёты</h1>
+    <h1>Отчёт</h1>
     <div class="group"><button id="rToday" class="on">Сегодня</button><button id="rYesterday">Вчера</button></div>
     <div class="field">
       <input type="date" id="rDate" aria-label="День">
@@ -383,7 +408,6 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
       <button class="btn ink" id="rShow">Показать</button>
     </div>
   </div>
-  <p class="note" style="margin:-8px 0 16px">Если «до» не заполнено, отчёт идёт до этой минуты. Смена через полночь: с 18:00 до 02:00.</p>
   <iframe id="report" title="Отчёт за смену"></iframe>
 </section>
 </main>
@@ -416,21 +440,26 @@ async function api(path, body, raw) {
 }
 
 // ------------------------------------------------------------ вкладки
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(name) {
-  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
+  document.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
   document.querySelectorAll("main > section").forEach(x => x.classList.toggle("on", x.id === "tab-" + name));
-  if (name === "setup" && !setupLoaded) loadSetup();
-  if (name === "setup") requestAnimationFrame(() => { draw(); drawStaff(); });
+  if (name === "settings") {
+    if (!setupLoaded) loadSetup();
+    renderPhones(true); syncAlert();
+    requestAnimationFrame(() => { draw(); drawStaff(); });
+  }
   if (name === "reports" && !$("report").src) showReport(today());
-  if (name === "phones") renderPhones(true);
+  if (name === "hall") requestAnimationFrame(renderHall);
 }
+function openInstaller() { showTab("settings"); $("installer").open = true; requestAnimationFrame(() => { draw(); drawStaff(); }); }
+$("installer").addEventListener("toggle", () => requestAnimationFrame(() => { draw(); drawStaff(); }));
 
 // ------------------------------------------------------------ статус и «Зал»
-const PHASE = {idle: "Остановлено", starting: "Запускаю", running: "Идёт анализ", stopping: "Останавливаю",
+const PHASE = {idle: "Выключен", starting: "Включается…", running: "Следит за залом", stopping: "Выключается…",
   finished: "Видео закончилось", error: "Ошибка"};
-let videoOn = null;
 const hasZones = () => !!(S && S.zones && Object.keys(S.zones.zones || {}).length);
+const live = () => S && ["running", "stopping"].includes(S.phase) && S.state && S.state.tables;
 
 async function poll() {
   try {
@@ -441,89 +470,188 @@ async function poll() {
   const running = ["starting", "running", "stopping"].includes(S.phase);
   document.body.classList.toggle("viewer", !!S.viewer);
   $("pill").className = "status" + (S.phase === "running" ? " run" : S.phase === "error" ? " err" : "");
-  let txt = S.phase === "error" ? "Ошибка: " + esc(S.message || "") : esc(S.message ? cap(S.message) : PHASE[S.phase] || S.phase);
-  if (S.phase === "running" && S.state && !S.state.stopped) txt += ` <small>${S.state.fps} кадр/с</small>`;
-  $("pillText").innerHTML = txt;
+  $("pillText").textContent = S.phase === "error" ? "Ошибка: " + (S.message || "") :
+    S.phase === "finished" ? "Видео закончилось" : PHASE[S.phase] || S.phase;
+  $("pill").title = S.phase === "running" && S.state ? `${S.state.fps} кадр/с` : "";
   const btn = $("startStop");
-  btn.textContent = running ? "Остановить" : "Запустить";
+  btn.textContent = running ? "Выключить" : "Включить";
+  btn.hidden = !running;              // включают крупной кнопкой на главном экране
   btn.classList.toggle("ink", !running); btn.classList.toggle("stop", running);
   btn.disabled = S.phase === "stopping" || (!running && !hasZones());
-  btn.title = btn.disabled && !running ? "Сначала обведите столы на вкладке «Настройка»" : "";
-  $("srcLine").textContent = S.source_label + (hasZones() ? `, столов размечено: ${Object.keys(S.zones.zones).length}` : ", столы не размечены");
-  setVideo(S.phase === "running" || S.phase === "starting");
+  btn.title = btn.disabled && !running ? "Сначала установщик настраивает камеру и столы" : "";
+  if (videoShown) setVideo();
   renderHall();
   if (S.viewer) return;
   markSteps();
   renderStaffSum();
-  if ($("tab-phones").classList.contains("on")) renderPhones();
+  if ($("tab-settings").classList.contains("on")) { renderPhones(); syncAlert(); }
   if (S.auto && S.auto.status === "running") $("autoMsg").textContent = S.auto.message || "ищу столы…";
   if (S.auto && autoWaiting && S.auto.status !== "running") autoDone(S.auto);
 }
 
-function setVideo(on) {
-  const key = on ? "on" : (S.phase === "finished" ? "fin" : hasZones() ? "ready" : "new");
-  if (key === videoOn) return;
-  videoOn = key;
-  const ph = S.viewer ? {
-    fin: ["Видео закончилось", "Анализ запускают на компьютере в кафе.", ""],
-    ready: ["Анализ не запущен", "Его запускают на компьютере в кафе. Как только он начнётся, здесь появится зал.", ""],
-    new: ["Анализ не запущен", "Его запускают на компьютере в кафе. Как только он начнётся, здесь появится зал.", ""],
-  }[key] : {
-    fin: ["Видео закончилось", "Запустите ещё раз или выберите другой источник в настройке.", ""],
-    ready: ["Анализ не запущен", "Нажмите «Запустить», и здесь появится видео со столами.", '<button class="btn" onclick="$(\'startStop\').click()">Запустить</button>'],
-    new: ["Сначала настройка", "Выберите камеру и обведите столы. Это займёт пару минут.", '<button class="btn" onclick="showTab(\'setup\')">Открыть настройку</button>'],
-  }[key];
-  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="Видео зала с разметкой столов">` :
-    `<div class="ph"><h3>${ph[0]}</h3><p>${ph[1]}</p>${ph[2]}</div>`;
+// видео — по кнопке: владельцу нужен ответ, а не картинка с рамками
+let videoShown = false, videoKey = null;
+$("videoToggle").onclick = () => { videoShown = !videoShown; $("video").hidden = !videoShown;
+  $("videoToggle").textContent = videoShown ? "Скрыть видео" : "Показать видео"; videoKey = null;
+  if (videoShown) setVideo(); else $("video").innerHTML = ""; };
+function setVideo() {
+  const on = S.phase === "running" || S.phase === "starting";
+  const key = on ? "on" : "off";
+  if (key === videoKey) return;
+  videoKey = key;
+  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="Видео зала с отметками столов">` :
+    `<div class="ph">Видео появится, когда Turnly включён.</div>`;
 }
 
 const tableNo = name => { const m = String(name).match(/\d+/); return m ? m[0] : String(name).trim().slice(0, 1).toUpperCase(); };
+const toTable = name => /^\D*?\d+$/.test(String(name).trim()) ? "столу " + tableNo(name) : `столу «${name}»`;
+const toTables = names => names.length === 1 ? toTable(names[0]) :
+  "столам " + names.map(n => /^\D*?\d+$/.test(String(n).trim()) ? tableNo(n) : `«${n}»`).join(names.length === 2 ? " и " : ", ");
+const minutesWord = s => { const m = Math.max(1, Math.floor(s / 60)); return plural(m, "минуту", "минуты", "минут"); };
 
-function renderHall() {
-  const live = ["running", "stopping"].includes(S.phase);
-  const st = live ? S.state : null;   // state.json остаётся от прошлого запуска — без анализа его не показываем
-  if (!st || !st.tables) {
-    $("kpis").innerHTML = ""; $("queueNote").textContent = "";
-    $("tables").innerHTML = S.has_db && S.phase !== "starting"
-      ? '<p class="empty">Анализ не идёт. Итоги прошлых смен есть в отчётах.</p><p class="empty"><button class="btn" onclick="showTab(\'reports\')">Открыть отчёты</button></p>'
-      : '<p class="empty">После запуска здесь будут столы: сверху те, к кому пора подойти.</p>';
-    return;
-  }
-  const limit = st.alert_wait_s;
-  const busy = st.tables.filter(t => t.busy), free = st.tables.filter(t => !t.busy);
-  const rank = t => t.waiting_s !== null && t.waiting_s >= limit ? 0 : t.staff_here ? 1 : t.waiting_s !== null ? 2 : 3;
-  const key = t => t.waiting_s ?? -(t.last_visit_ago_s ?? 0);
-  busy.sort((a, b) => rank(a) - rank(b) || key(b) - key(a));
-  const late = busy.filter(t => rank(t) === 0).length;
-
-  $("kpis").innerHTML = [
-    [`${busy.length} из ${st.tables.length}`, "столов занято"],
-    [busy.reduce((a, t) => a + t.guests, 0), "гостей в зале"],
-    [st.sessions_closed, "посадок за смену"],
-  ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
-  $("queueNote").textContent = late ? `ждут дольше ${mins(limit)}: ${late}` : busy.length ? `больше ${mins(limit)} никто не ждёт` : "";
-
-  const rows = busy.map(t => {
-    const r = rank(t);
-    const who = t.guests ? guests(t.guests) : "гостей не видно";
-    let cls = "", line, stat;
-    if (r === 0)      { cls = "alert"; line = `${who}, к ним не подходили`; stat = mmss(t.waiting_s); }
-    else if (r === 1) { cls = "staff"; line = who; stat = "официант у стола"; }
-    else if (r === 2) { cls = "wait";  line = `${who}, ждут официанта`; stat = mmss(t.waiting_s); }
-    else { const ago = t.last_visit_ago_s < 60 ? "только что" : mins(t.last_visit_ago_s) + " назад";
-           line = `${who}, официант был ${ago}`; stat = ""; }
-    return `<div class="trow ${cls}"><span class="tno">${esc(tableNo(t.name))}</span>
-      <div class="tmain"><b>${esc(t.name)}</b><span>${line}</span></div><span class="tstat">${stat}</span></div>`;
-  }).join("");
-  const freeLine = free.length ? `<p class="free">Свободны: <b>${free.map(t => esc(t.name)).join(", ")}</b></p>` : "";
-  $("tables").innerHTML = (rows || '<p class="empty">Все столы свободны.</p>') + (rows ? freeLine : "");
+function tableState(t, limit) {
+  if (!t) return "off";
+  if (!t.busy) return "free";
+  if (t.staff_here) return "ok";
+  if (t.waiting_s !== null && t.waiting_s >= limit) return "alert";
+  if (t.waiting_s !== null) return "wait";
+  return "ok";
 }
+
+function renderHero() {
+  const h = $("hero"); let cls = "calm", title, text = "", act = "";
+  if (!live()) {
+    if (!hasZones()) {
+      title = "Turnly ещё не настроен";
+      text = S.viewer ? "Камеру и столы настраивают на компьютере в кафе." : "Установщик подключает камеру и отмечает столы. Это делается один раз.";
+      act = S.viewer ? "" : '<button class="btn ink" onclick="openInstaller()">Настроить камеру и столы</button>';
+    } else if (S.phase === "starting") { title = "Включается…"; text = "Через несколько секунд здесь появятся столы."; }
+    else if (S.phase === "error") { title = "Turnly остановился"; text = cap(S.message || "Что-то пошло не так.") + (S.viewer ? "" : " Попробуйте включить снова.");
+      act = S.viewer ? "" : '<button class="btn ink" onclick="$(\'startStop\').click()">Включить снова</button>'; }
+    else if (S.phase === "finished") { title = "Видео закончилось"; text = "Это была проверка на записи. Итоги — в отчёте.";
+      act = (S.viewer ? "" : '<button class="btn ink" onclick="$(\'startStop\').click()">Включить снова</button> ') +
+        '<button class="btn" onclick="showTab(\'reports\')">Открыть отчёт</button>'; }
+    else { title = "Turnly выключен";
+      text = S.viewer ? "Его включают на компьютере в кафе. Как только включат, здесь появятся столы." : "Включите, и здесь будет видно, кто ждёт официанта.";
+      act = S.viewer ? "" : '<button class="btn ink" onclick="$(\'startStop\').click()">Включить</button>'; }
+  } else {
+    const st = S.state, limit = st.alert_wait_s, ts = st.tables;
+    const alerts = ts.filter(t => tableState(t, limit) === "alert").sort((a, b) => b.waiting_s - a.waiting_s);
+    const waits = ts.filter(t => tableState(t, limit) === "wait").sort((a, b) => b.waiting_s - a.waiting_s);
+    const busy = ts.filter(t => t.busy).length;
+    if (alerts.length) {
+      cls = "alert"; title = "Подойдите к " + toTables(alerts.slice(0, 3).map(t => t.name));
+      text = alerts.length === 1 ? `Гости ждут официанта ${minutesWord(alerts[0].waiting_s)}.`
+        : `Дольше всех ждут за ${toTable(alerts[0].name).replace("столу", "столом")}: ${minutesWord(alerts[0].waiting_s)}.`;
+      if (waits.length) text += ` Потом к ${toTable(waits[0].name)}.`;
+    } else if (waits.length) {
+      cls = "wait"; title = waits.length === 1 ? `Стол ${tableNo(waits[0].name)} ждёт официанта` : `${waits.length} стола ждут официанта`;
+      if (waits.length > 4) title = `${plural(waits.length, "стол ждёт", "стола ждут", "столов ждут")} официанта`;
+      text = waits.length === 1 ? `Ждут ${minutesWord(waits[0].waiting_s)}. Пока не долго.`
+        : `Дольше всех ждёт ${toTable(waits[0].name).replace("столу", "стол")}: ${minutesWord(waits[0].waiting_s)}. Пока не долго.`;
+    } else if (busy) {
+      title = "Все обслужены";
+      text = busy === ts.length ? "Все столы заняты, официант ко всем подходил." :
+        `Гости за ${plural(busy, "столом", "столами", "столами")}, официант ко всем подходил. Свободно: ${ts.length - busy}.`;
+    } else { title = "В зале пока никого"; text = `Все ${plural(ts.length, "стол", "стола", "столов")} свободны.`; }
+  }
+  h.className = "hero " + cls;
+  $("heroTitle").textContent = title; $("heroText").textContent = text; $("heroAct").innerHTML = act;
+}
+
+// план зала: столы там же, где их видит камера; точки вокруг — гости
+function renderFloor() {
+  const names = Object.keys(S.plan || {});
+  $("floor").hidden = $("legend").hidden = !names.length;
+  if (!names.length) return;
+  const st = live() ? S.state : null, limit = st ? st.alert_wait_s : 300;
+  const byName = Object.fromEntries((st ? st.tables : []).map(t => [t.name, t]));
+  const W = $("floor").clientWidth || 800;
+  const D = Math.round(Math.max(58, Math.min(104, W / (names.length > 8 ? 11 : 8))));
+  const pts = names.map(n => S.plan[n]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const padX = D * .9 + 20, padY = D * .5 + 26;
+  const spanX = Math.max(x1 - x0, 1), spanY = Math.max(y1 - y0, 1);
+  // план не выше нужного: камера смотрит сбоку, по высоте столы и так сжаты
+  let H = Math.round(Math.max(D * 2.8, Math.min(W * .4, 440, (W - 2 * padX) * spanY / spanX * .7 + 2 * padY + D)));
+  // координаты кадра -> плоскость плана, потом раздвигаем столы, чтобы подписи не налезали
+  const pos = pts.map(([x, y]) => [x1 === x0 ? W / 2 : padX + (x - x0) / spanX * (W - 2 * padX),
+                                    y1 === y0 ? H / 2 : padY + (y - y0) / spanY * (H - 2 * padY - D * .6)]);
+  const minDx = Math.max(D * 1.15, 138), minDy = D + 50;
+  for (let it = 0; it < 80; it++) {
+    let moved = false;
+    for (let a = 0; a < pos.length; a++) for (let b = a + 1; b < pos.length; b++) {
+      const dx = pos[b][0] - pos[a][0], dy = pos[b][1] - pos[a][1];
+      if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
+        moved = true;
+        const ox = (minDx - Math.abs(dx)) / 2, oy = (minDy - Math.abs(dy)) / 2;
+        if (ox / minDx < oy / minDy) { const s = dx >= 0 ? 1 : -1; pos[a][0] -= s * ox; pos[b][0] += s * ox; }
+        else { const s = dy >= 0 ? 1 : -1; pos[a][1] -= s * oy; pos[b][1] += s * oy; }
+      }
+    }
+    pos.forEach(p => { p[0] = Math.min(W - Math.max(78, padX - 40), Math.max(Math.max(78, padX - 40), p[0])); p[1] = Math.min(H - D * .6 - 18, Math.max(D / 2 + 12, p[1])); });
+    if (!moved) break;
+  }
+  if (W < 600) {   // телефон: план не помещается — сетка, срочные столы первыми
+    const rank = {alert: 0, wait: 1, ok: 2, free: 3, off: 4};
+    const order = names.map((n, i) => i).sort((a, b) => {
+      const sa = st ? tableState(byName[names[a]], limit) : "off", sb = st ? tableState(byName[names[b]], limit) : "off";
+      return rank[sa] - rank[sb] || ((byName[names[b]] || {}).waiting_s || 0) - ((byName[names[a]] || {}).waiting_s || 0);
+    });
+    const cols = Math.max(2, Math.floor(W / 120)), cw = W / cols, rh = D + 78;
+    order.forEach((idx, k) => { pos[idx] = [cw * (k % cols + .5), 22 + D / 2 + rh * Math.floor(k / cols)]; });
+    H = 22 + rh * Math.ceil(names.length / cols) - 8;
+  }
+  $("floor").style.height = H + "px";
+  $("floor").innerHTML = names.map((n, i) => {
+    const t = byName[n], s = st ? tableState(t, limit) : "off";
+    let lbl = "", sub = "";
+    if (s === "free") lbl = "свободен";
+    else if (s === "alert") { lbl = "ждут " + mmss(t.waiting_s); sub = t.guests ? guests(t.guests) : ""; }
+    else if (s === "wait") { lbl = "ждут " + mmss(t.waiting_s); sub = t.guests ? guests(t.guests) : ""; }
+    else if (s === "ok") { lbl = t.staff_here ? "официант у стола" : "обслужены";
+      sub = !t.staff_here && t.last_visit_ago_s != null ? (t.last_visit_ago_s < 60 ? "только что" : mins(t.last_visit_ago_s) + " назад") : (t.guests ? guests(t.guests) : ""); }
+    const k = s === "off" || s === "free" ? 0 : Math.min(t.guests || 0, 8);
+    // стулья — сверху и по бокам: снизу подпись
+    const step = k > 1 ? Math.min(Math.PI / 3, (4 * Math.PI / 3) / (k - 1)) : 0;
+    const chairs = Array.from({length: k}, (_, j) => { const a = -Math.PI / 2 + (j - (k - 1) / 2) * step;
+      return `<i class="chair" style="left:${50 + 59 * Math.cos(a)}%;top:${50 + 59 * Math.sin(a)}%"></i>`; }).join("");
+    return `<div class="tbl s-${s}" style="left:${pos[i][0]}px;top:${pos[i][1]}px;--d:${D}px" title="${esc(n)}">
+      <div class="top"><span class="no">${esc(tableNo(n))}</span>${chairs}</div>${lbl ? `<b>${lbl}</b>` : ""}${sub ? `<small>${sub}</small>` : ""}</div>`;
+  }).join("");
+}
+
+function renderToday() {
+  const d = S.today;
+  if (!d || !d.sessions) { $("todayLine").textContent = live() ? "Сегодня гостей пока не было." : ""; return; }
+  let t = `Сегодня ${plural(d.sessions, "компания", "компании", "компаний")}`;
+  if (d.wait_avg != null) t += `, официант подходил в среднем через ${minutesWord(d.wait_avg).replace(/^1 минуту$/, "минуту")}`;
+  t += ".";
+  if (d.long_wait) t += ` Долго ждали ${plural(d.long_wait, "раз", "раза", "раз")}.`;
+  $("todayLine").innerHTML = esc(t) + ' <a href="#" onclick="showTab(\'reports\');return false">Открыть отчёт</a>';
+}
+
+function renderHall() { if (!S) return; renderHero(); renderFloor(); renderToday(); }
+window.addEventListener("resize", () => S && renderFloor());
 
 $("startStop").onclick = async () => {
   const running = ["starting", "running"].includes(S && S.phase);
   try { await api(running ? "/api/stop" : "/api/start"); showTab("hall"); poll(); }
-  catch (e) { toast(e.message, true); if (/столы/.test(e.message)) showTab("setup"); }
+  catch (e) { toast(cap(e.message), true); if (/столы/.test(e.message)) openInstaller(); }
 };
+
+// ------------------------------------------------------------ сколько можно ждать
+function syncAlert() {
+  if (!S || !S.config) return;
+  document.querySelectorAll("#alertPick button").forEach(b => b.classList.toggle("on", +b.dataset.min === +S.config.alert_min));
+}
+document.querySelectorAll("#alertPick button").forEach(b => b.onclick = async () => {
+  try {
+    await api("/api/config", {alert_min: +b.dataset.min}); await poll(); syncAlert(); renderPhones(true);
+    toast(["starting", "running"].includes(S.phase) ? `Сохранено: ${b.dataset.min} мин. Заработает, когда Turnly выключат и включат снова` : `Сохранено: ${b.dataset.min} мин`);
+  } catch (e) { toast(cap(e.message), true); }
+});
 
 // ------------------------------------------------------------ шаг 1: источник
 let srcType = "file";
@@ -549,7 +677,6 @@ async function loadSetup() {
   fillVideos(S.videos, c.source.type === "file" ? c.source.value : null);
   if (c.source.type === "webcam") $("webcamNum").value = c.source.value;
   if (c.source.type === "url") $("camUrl").value = c.source.value;
-  $("alertMin").value = c.alert_min;
   $("model").innerHTML = S.models.map(m => `<option${m === c.model ? " selected" : ""}>${m}</option>`).join("");
   $("fps").value = String(c.fps | 0);
   setupLoaded = true;
@@ -654,7 +781,7 @@ $("zUndo").onclick = () => { cur.pop(); draw(); };
 $("zClear").onclick = () => { if (confirm("Стереть все столы на кадре?")) { zones = {}; cur = []; draw(); } };
 $("zFresh").onclick = () => loadFrame(true);
 document.addEventListener("keydown", e => {
-  if (!$("tab-setup").classList.contains("on") || ["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) return;
+  if (!$("tab-settings").classList.contains("on") || !$("installer").open || ["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) return;
   if (e.key === "Enter") finishTable();
   if (e.key === "Backspace" || (e.key === "z" && (e.metaKey || e.ctrlKey))) { cur.pop(); draw(); }
 });
@@ -684,8 +811,8 @@ function autoDone(a) {
 // ------------------------------------------------------------ шаг 3: параметры
 $("saveParams").onclick = async () => {
   try {
-    await api("/api/config", {alert_min: +$("alertMin").value, model: $("model").value, fps: +$("fps").value});
-    toast(["starting", "running"].includes(S && S.phase) ? "Сохранено. Заработает после перезапуска анализа" : "Сохранено");
+    await api("/api/config", {model: $("model").value, fps: +$("fps").value});
+    toast(["starting", "running"].includes(S && S.phase) ? "Сохранено. Заработает, когда Turnly выключат и включат снова" : "Сохранено");
   } catch (e) { toast(e.message, true); }
 };
 
@@ -753,7 +880,7 @@ $("sSave").onclick = async () => {
   try {
     await api("/api/staff/label", {id: sFrame.id, staff: [...sMarked]});
     await poll(); renderStaffSum(true);
-    toast(["starting", "running"].includes(S.phase) ? "Кадр сохранён. Заработает после перезапуска анализа" : "Кадр сохранён. Покажите ещё один");
+    toast(["starting", "running"].includes(S.phase) ? "Кадр сохранён. Заработает, когда Turnly выключат и включат снова" : "Кадр сохранён. Покажите ещё один");
     loadStaff(true);
   } catch (e) { toast(cap(e.message), true); }
 };
@@ -818,7 +945,7 @@ function renderPhones(force) {
   if (!ph.running) {
     h += `<div class="row" style="margin-top:0"><button class="btn ink" id="phOn">Включить</button></div>
       ${ph.error ? `<p class="perr">${esc(cap(ph.error))}</p>` : ""}
-      <p class="pnote">С телефона можно только смотреть зал и отчёты. Настраивать, запускать и останавливать анализ можно только на этом компьютере.</p>`;
+      <p class="pnote">С телефона можно только смотреть зал и отчёты. Настраивать, включать и выключать Turnly можно только на этом компьютере.</p>`;
   } else if (!ph.url) {
     h += `<div class="state bad"><i></i>Компьютер не подключён к сети</div>
       <p class="mut">Подключите его к Wi-Fi кафе, и здесь появится код для телефона.</p>
@@ -877,7 +1004,7 @@ $("report").onload = () => { try { const d = $("report").contentDocument;
   $("report").style.height = d.documentElement.scrollHeight + 2 + "px"; } catch (e) {} };
 $("rShow").onclick = () => showReport($("rDate").value || today());
 
-poll().then(() => { if (!hasZones() && !S.viewer) showTab("setup"); });
+poll().then(() => { if (!hasZones() && !S.viewer) openInstaller(); });
 setInterval(poll, 1000);
 </script>
 </body>

@@ -95,6 +95,7 @@ class App:
         self._staff_check: float | None = None
         self._staff_frame: dict | None = None             # кадр, который сейчас размечают
         self.last_dets: list = []
+        self._today: tuple[float, dict] | None = None      # (когда посчитали, итоги дня)
         self.runner: LiveRunner | None = None
         self.phase, self.message = "idle", ""   # idle | starting | running | stopping | finished | error
         self._stop_req = False
@@ -484,6 +485,24 @@ class App:
             return "Запись " + str(src["value"]).split("/")[-1]
         return "Эфир YouTube" if youtube.is_youtube(src["value"]) else "Камера в кафе"
 
+    def today(self) -> dict | None:
+        """Итоги сегодняшнего дня для главного экрана. Пересчитываем не чаще раза в 20 секунд."""
+        if self._today and time.time() - self._today[0] < 20:
+            return self._today[1]
+        db = self.data / "tablevision.db"
+        out = None
+        if db.exists():
+            now = datetime.now()
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            try:
+                k = summarize(load_shift(db, start.timestamp(), now.timestamp()), self.cfg["alert_min"] * 60)["kpi"]
+                out = {"sessions": k["sessions"], "guests": k["guests"], "wait_avg": k["wait_avg"],
+                       "long_wait": k["long_wait"] + k["never"]}
+            except Exception:  # noqa: BLE001 — база занята или пуста: экран обойдётся без итогов
+                out = None
+        self._today = (time.time(), out)
+        return out
+
     def status(self, viewer: bool = False) -> dict:
         state = None
         sp = self.data / "state.json"
@@ -494,7 +513,10 @@ class App:
                 state = None
         z = self.zones_for_source()
         common = {"phase": self.phase, "state": state, "has_db": (self.data / "tablevision.db").exists(),
-                  "source_label": self.source_label()}
+                  "source_label": self.source_label(), "today": self.today(),
+                  # места столов для плана зала: центр каждой зоны в координатах кадра
+                  "plan": {k: [round(sum(x for x, _ in v) / len(v)), round(sum(y for _, y in v) / len(v))]
+                           for k, v in (z or {}).get("zones", {}).items() if v}}
         if viewer:  # телефону — только то, что нужно для «Зала»: без адреса камеры, токенов и ключей
             return {**common, "viewer": True, "message": "" if "://" in self.message else self.message,
                     "zones": {"zones": {k: [] for k in z["zones"]}} if z else None,

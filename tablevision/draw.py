@@ -1,7 +1,8 @@
 """Отрисовка разметки на кадре (зоны столов, люди, подписи). Общая для analyze.py, live.py и приложения.
 
-Цвета те же, что в интерфейсе: красный только у стола, где гости ждут дольше порога,
-оранжевый — персонал у стола, белый — занят, полупрозрачный — свободен.
+Цвета — как светофор в интерфейсе: красный — ждут дольше порога (пора подойти), жёлтый — ждут
+официанта, зелёный — официант у стола или уже подходил, серый — свободен. Люди: белые — гости,
+синие — персонал.
 Подписи рисуются через Pillow шрифтом Manrope: у OpenCV нет кириллицы.
 """
 from functools import lru_cache
@@ -14,8 +15,8 @@ from PIL import Image, ImageDraw, ImageFont
 from tablevision.engine import TableAnalytics, anchor
 
 # BGR для OpenCV
-COLORS = {"guest": (94, 197, 34), "staff": (6, 119, 217), "unknown": (165, 156, 154)}
-RED, AMBER, WHITE, INK = (43, 38, 227), (6, 119, 217), (255, 255, 255), (28, 23, 22)
+COLORS = {"guest": (245, 245, 245), "staff": (235, 99, 37), "unknown": (140, 132, 130)}
+RED, AMBER, GREEN, WHITE, INK = (43, 38, 227), (6, 119, 217), (61, 128, 21), (255, 255, 255), (28, 23, 22)
 FONT = Path(__file__).with_name("static") / "Manrope.ttf"
 
 
@@ -73,12 +74,14 @@ def annotate(frame, a: TableAnalytics, dets, t, alert_wait_s: float | None = 300
         waiting = None if visits or st.get("visiting") else t - s.start
         guests = _guests(st.get("guests", 0)) if st.get("guests") else "гостей не видно"
         if st.get("visiting"):
-            color, text, fg = AMBER, f"{z}   официант у стола", WHITE
+            color, text, fg = GREEN, f"{z}   официант у стола", WHITE
         elif waiting is not None and alert_wait_s is not None and waiting >= alert_wait_s:
             color, text, fg = RED, f"{z}   ждут {_mmss(waiting)}", WHITE
             cv2.fillPoly(overlay, [poly], RED)
+        elif waiting is not None:
+            color, text, fg = AMBER, f"{z}   ждут {_mmss(waiting)}", WHITE
         else:
-            color, text, fg = WHITE, f"{z}   {guests}, {_mmss(st.get('elapsed', 0))}", INK
+            color, text, fg = GREEN, f"{z}   {guests}, обслужены", WHITE
         outlines.append((poly, color, 2))
         labels.append((x, y, text, color, fg))
     frame = cv2.addWeighted(overlay, 0.18, frame, 0.82, 0)

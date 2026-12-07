@@ -54,6 +54,9 @@ def test_shift_html(tmp_path):
     assert "T&lt;2&gt;" in html and "T<2>" not in html            # имя стола экранируется
     assert "посадку не видели" in html and "уход не видели" in html
     assert html.count("class=warnrow") == 2                         # 10 мин ожидания и «без подхода»
+    assert "4 компании, 10 гостей" in html
+    assert "2 раза гости ждали официанта дольше 5 минут" in html
+    assert "К 1 компании официант так и не подошёл" in html
 
 
 def test_empty_period(tmp_path):
@@ -61,7 +64,7 @@ def test_empty_period(tmp_path):
     build_db(db)
     data = load_shift(db, NOON + 86400, NOON + 90000)
     html = render_shift(data, summarize(data))
-    assert "Посадок нет" in html
+    assert "Гостей не было" in html and "<details>" not in html
 
 
 def test_period_parsing():
