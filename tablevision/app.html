@@ -154,6 +154,12 @@ canvas{display:block;width:100%;cursor:crosshair}
 .params label{font-weight:700}
 .params .note{display:block;font-weight:500}
 
+.opt{font-size:13px;font-weight:700;color:var(--mut);background:var(--soft);border-radius:99px;padding:3px 10px;margin-left:8px;vertical-align:3px;letter-spacing:0}
+.staff-sum{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px}
+.staff-sum .lvl{font-weight:700}
+.staff-sum .lvl.good{color:var(--green)}.staff-sum .lvl.mid{color:var(--amber)}.staff-sum .lvl.low{color:var(--red)}
+#scv{cursor:pointer}
+
 /* ---------- Телефоны */
 .phones{max-width:1080px}
 .phones > header{position:static;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;margin-bottom:28px}
@@ -253,7 +259,7 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
 <!-- ============================== НАСТРОЙКА -->
 <section id="tab-setup">
   <div class="setup">
-    <header><h1>Настройка</h1><p>Три шага, один раз. Потом достаточно нажимать «Запустить».</p></header>
+    <header><h1>Настройка</h1><p>Один раз. Потом достаточно нажимать «Запустить».</p></header>
 
     <div class="step" id="step1">
       <span class="num">1</span><h2>Откуда видео</h2>
@@ -332,6 +338,25 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
         <div class="field" style="margin-top:12px"><button class="btn ink" id="saveParams">Сохранить</button></div>
       </div>
     </div>
+
+    <div class="step" id="step4">
+      <span class="num">4</span><h2>Покажите, кто персонал <span class="opt">по желанию</span></h2>
+      <div class="step-body">
+        <p class="hint">Нажмите на каждого сотрудника на кадре: официантов, администратора, бармена. Остальные люди на этом кадре
+          будут считаться гостями. Хватит 3–5 разных кадров. Тогда Turnly узнаёт персонал по форме, а не только по тому, как люди ходят.</p>
+        <div class="draw noimg" id="staffBox">
+          <div class="draw-tools">
+            <button class="btn ink" id="sSave">Сохранить кадр</button>
+            <button class="btn" id="sFresh">Другой кадр</button>
+            <span class="msg" id="sMsg"></span>
+          </div>
+          <canvas id="scv" hidden></canvas>
+          <div class="draw-empty" id="sEmpty"><b>Кадр с людьми</b><span>Turnly найдёт людей на кадре, а вы отметите сотрудников.</span>
+            <button class="btn" id="sLoad">Показать кадр</button></div>
+        </div>
+        <div class="staff-sum" id="sSum"></div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -396,7 +421,7 @@ function showTab(name) {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
   document.querySelectorAll("main > section").forEach(x => x.classList.toggle("on", x.id === "tab-" + name));
   if (name === "setup" && !setupLoaded) loadSetup();
-  if (name === "setup") requestAnimationFrame(draw);
+  if (name === "setup") requestAnimationFrame(() => { draw(); drawStaff(); });
   if (name === "reports" && !$("report").src) showReport(today());
   if (name === "phones") renderPhones(true);
 }
@@ -429,6 +454,7 @@ async function poll() {
   renderHall();
   if (S.viewer) return;
   markSteps();
+  renderStaffSum();
   if ($("tab-phones").classList.contains("on")) renderPhones();
   if (S.auto && S.auto.status === "running") $("autoMsg").textContent = S.auto.message || "ищу столы…";
   if (S.auto && autoWaiting && S.auto.status !== "running") autoDone(S.auto);
@@ -514,6 +540,7 @@ function fillVideos(list, selected) {
 function markSteps() {
   $("step1").classList.toggle("done", frameOk || (!setupLoaded && hasZones()));
   $("step2").classList.toggle("done", hasZones());
+  $("step4").classList.toggle("done", !!(S.staff && S.staff.ready));
 }
 async function loadSetup() {
   if (!S) await poll();
@@ -661,6 +688,94 @@ $("saveParams").onclick = async () => {
     toast(["starting", "running"].includes(S && S.phase) ? "Сохранено. Заработает после перезапуска анализа" : "Сохранено");
   } catch (e) { toast(e.message, true); }
 };
+
+// ------------------------------------------------------------ шаг 4: кто персонал
+const scv = $("scv"), sctx = scv.getContext("2d");
+let sFrame = null, sImg = null, sMarked = new Set(), sScale = 1;
+function staffEmpty(title, text, bad) {
+  scv.hidden = true; $("staffBox").classList.add("noimg");
+  $("sEmpty").hidden = false; $("sEmpty").className = "draw-empty" + (bad ? " bad" : "");
+  $("sMsg").textContent = "";
+  $("sEmpty").innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>` +
+    (title.startsWith("Ищу") ? "" : `<button class="btn" onclick="loadStaff(true)">${bad ? "Другой кадр" : "Показать кадр"}</button>`);
+}
+async function loadStaff(fresh) {
+  staffEmpty("Ищу людей на кадре", "Несколько секунд: в первый раз загружается модель.");
+  try {
+    sFrame = await api("/api/staff/frame", {fresh});
+    sMarked = new Set();
+    const im = new Image();
+    im.onload = () => { sImg = im; scv.hidden = false; $("sEmpty").hidden = true; $("staffBox").classList.remove("noimg"); drawStaff(); };
+    im.src = "data:image/jpeg;base64," + sFrame.img;
+  } catch (e) { sImg = null; staffEmpty("Не получилось", cap(e.message), true); }
+}
+function drawStaff() {
+  if (!sImg || !scv.parentElement.clientWidth) return;
+  const w = scv.parentElement.clientWidth; sScale = w / sImg.naturalWidth;
+  scv.width = w * devicePixelRatio; scv.height = sImg.naturalHeight * sScale * devicePixelRatio;
+  scv.style.height = sImg.naturalHeight * sScale + "px";
+  sctx.setTransform(devicePixelRatio * sScale, 0, 0, devicePixelRatio * sScale, 0, 0);
+  sctx.drawImage(sImg, 0, 0);
+  const lw = 2.5 / sScale;
+  sFrame.boxes.forEach(([x1, y1, x2, y2], i) => {
+    const on = sMarked.has(i);
+    sctx.lineWidth = on ? lw * 1.6 : lw;
+    sctx.strokeStyle = on ? "#d97706" : "rgba(255,255,255,.85)";
+    if (on) { sctx.fillStyle = "rgba(217,119,6,.22)"; sctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
+    sctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    if (on) {
+      sctx.font = `800 ${13 / sScale}px Manrope, sans-serif`;
+      const t = "персонал", tw = sctx.measureText(t).width, pad = 6 / sScale, h = 20 / sScale;
+      sctx.fillStyle = "#d97706"; sctx.beginPath(); sctx.roundRect(x1, y1 - h - 2 / sScale, tw + 2 * pad, h, 5 / sScale); sctx.fill();
+      sctx.fillStyle = "#fff"; sctx.fillText(t, x1 + pad, y1 - 7 / sScale);
+    }
+  });
+  const n = sMarked.size;
+  $("sMsg").textContent = `${plural(sFrame.boxes.length, "человек", "человека", "человек")} на кадре` +
+    (n ? `, сотрудников: ${n}` : ", нажмите на сотрудников");
+}
+window.addEventListener("resize", drawStaff);
+scv.onclick = e => {
+  if (!sImg) return;
+  const r = scv.getBoundingClientRect(), x = (e.clientX - r.left) / sScale, y = (e.clientY - r.top) / sScale;
+  // самая маленькая рамка под курсором: когда люди перекрываются, ближний обычно меньше
+  let best = -1, area = Infinity;
+  sFrame.boxes.forEach(([x1, y1, x2, y2], i) => { const a = (x2 - x1) * (y2 - y1);
+    if (x >= x1 && x <= x2 && y >= y1 && y <= y2 && a < area) { best = i; area = a; } });
+  if (best < 0) return;
+  sMarked.has(best) ? sMarked.delete(best) : sMarked.add(best);
+  drawStaff();
+};
+$("sFresh").onclick = () => loadStaff(true);
+$("sLoad").onclick = () => loadStaff(false);
+$("sSave").onclick = async () => {
+  if (!sFrame) return;
+  try {
+    await api("/api/staff/label", {id: sFrame.id, staff: [...sMarked]});
+    await poll(); renderStaffSum(true);
+    toast(["starting", "running"].includes(S.phase) ? "Кадр сохранён. Заработает после перезапуска анализа" : "Кадр сохранён. Покажите ещё один");
+    loadStaff(true);
+  } catch (e) { toast(cap(e.message), true); }
+};
+let staffKey = null;
+function renderStaffSum(force) {
+  const st = S && S.staff; if (!st) return;
+  const key = JSON.stringify(st); if (!force && key === staffKey) return; staffKey = key;
+  if (!st.staff && !st.guests) { $("sSum").innerHTML = '<span class="note">Примеров пока нет. Без них Turnly отличает персонал только по поведению.</span>'; return; }
+  let lvl = "";
+  if (!st.ready) { const need = [st.staff < 2 && plural(2 - st.staff, "сотрудника", "сотрудников", "сотрудников"),
+      st.guests < 3 && plural(3 - st.guests, "гостя", "гостей", "гостей")].filter(Boolean).join(" и ");
+    lvl = `<span class="lvl mid">Отметьте ещё ${need}</span>`; }
+  else if (st.check === null) lvl = "";
+  else { const pct = Math.round(st.check * 100);
+    lvl = pct >= 90 ? `<span class="lvl good">Форму узнаёт уверенно: ${pct}% примеров</span>`
+      : pct >= 75 ? `<span class="lvl mid">Узнаёт ${pct}% примеров. Покажите ещё пару кадров</span>`
+      : `<span class="lvl low">Форма плохо отличается от одежды гостей (${pct}%). Turnly будет больше смотреть на поведение</span>`; }
+  $("sSum").innerHTML = `<span>Отмечено: <b>${plural(st.staff, "сотрудник", "сотрудника", "сотрудников")}</b>, <b>${plural(st.guests, "гость", "гостя", "гостей")}</b></span>${lvl}
+    <button class="btn quiet" id="sClear">Удалить примеры</button>`;
+  $("sClear").onclick = async () => { if (!confirm("Удалить все отмеченные примеры?")) return;
+    try { await api("/api/staff/clear"); await poll(); renderStaffSum(true); } catch (e) { toast(cap(e.message), true); } };
+}
 
 // ------------------------------------------------------------ телефоны
 let phonesKey = null;

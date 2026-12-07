@@ -121,3 +121,37 @@ def test_video_end_is_reported(client):
     client("/api/start", {})
     st = wait_phase(client, ["finished"], timeout=20)
     assert "закончилось" in st["message"]
+
+
+def test_staff_examples(tmp_path):
+    """Разметка персонала: кадр с людьми -> отметили сотрудников -> примеры сохранены и переживают перезапуск."""
+    import numpy as np
+    (tmp_path / "videos").mkdir()
+    make_video(tmp_path / "videos" / "v.avi", n=40, fps=20)
+    looks = {0: np.eye(256)[0], 1: np.eye(256)[1]}
+
+    def embed(frame, boxes):           # «форма» — у рамок в левой половине кадра
+        return [looks[0] if b[0] < 100 else looks[1] for b in boxes]
+
+    def make():
+        return App(tmp_path, tmp_path / "live", detector_factory=lambda m: (lambda f: []),
+                   people_finder=lambda frame, model: [(10, 10, 50, 150), (200, 10, 240, 150), (260, 10, 300, 150)],
+                   embedder=embed)
+
+    app = make()
+    app.set_config({"source": {"type": "file", "value": "videos/v.avi"}})
+    fr = app.staff_frame()
+    assert len(fr["boxes"]) == 3 and fr["img"]
+    with pytest.raises(RuntimeError, match="хотя бы одного"):
+        app.staff_label(fr["id"], [])
+    app.staff_label(fr["id"], [0])
+    with pytest.raises(RuntimeError, match="устарел"):
+        app.staff_label(fr["id"], [0])
+    st = app.staff_status()
+    assert st == {"staff": 1, "guests": 2, "ready": False, "check": None}
+    fr = app.staff_frame(fresh=True)
+    app.staff_label(fr["id"], [0])
+    st = make().staff_status()                     # с диска
+    assert st["staff"] == 2 and st["guests"] == 4 and st["ready"] and st["check"] == 1.0
+    app.staff_clear()
+    assert make().staff_status()["staff"] == 0

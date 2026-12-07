@@ -5,6 +5,7 @@ uploads/ (загруженные видео). Логика та же, что у 
 """
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import re
@@ -21,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import cv2
 
 from tablevision import phone, qr
+from tablevision.appearance import Embedder, StaffModel, with_features
 from tablevision.draw import annotate
 from tablevision.engine import Detection, Params, TableAnalytics
 from tablevision.live import LiveOptions, LiveRunner
@@ -29,6 +31,11 @@ from tablevision import youtube
 from tablevision.source import FrameSource
 from tablevision.telegram import Notifier, TelegramError, check_token, find_chat
 
+def secrets_id() -> str:
+    import secrets
+    return secrets.token_hex(6)
+
+
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 MODELS = {"точнее": "yolo11m.pt", "быстрее": "yolo11s.pt", "самая быстрая": "yolo11n.pt"}
 DEFAULT_CFG = {"source": {"type": "file", "value": "videos/korea.mp4"}, "zones": {},
@@ -36,7 +43,7 @@ DEFAULT_CFG = {"source": {"type": "file", "value": "videos/korea.mp4"}, "zones":
 
 
 def yolo_factory(models_dir: Path) -> Callable[[str], Callable]:
-    """model name -> detector(frame) -> [Detection]. Новая модель на каждый запуск: трекер с чистого листа."""
+    """model name -> detector(frame) -> [Detection с отпечатком]. Новая модель на каждый запуск: трекер с чистого листа."""
     def make(model_file: str):
         import torch
         from ultralytics import YOLO
@@ -51,13 +58,28 @@ def yolo_factory(models_dir: Path) -> Callable[[str], Callable]:
                 return []
             return [Detection(tid, tuple(float(v) for v in box))
                     for box, tid in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.id.int().cpu().tolist())]
-        return detect
+        return with_features(detect, Embedder(models_dir, device))
     return make
+
+
+def yolo_people(models_dir: Path) -> Callable:
+    """Люди на одном кадре без трекинга (для разметки персонала, когда анализ не идёт)."""
+    cache = {}
+
+    def find(frame, model_file: str) -> list:
+        from ultralytics import YOLO
+        if model_file not in cache:
+            path = models_dir / model_file
+            cache[model_file] = YOLO(str(path) if path.exists() else model_file)
+        r = cache[model_file].predict(frame, classes=[0], conf=0.35, verbose=False)[0]
+        return [tuple(float(v) for v in b) for b in r.boxes.xyxy.cpu().numpy()]
+    return find
 
 
 class App:
     def __init__(self, root: Path, data: Path, detector_factory: Callable[[str], Callable] | None = None,
-                 tables_finder: Callable[[list, str], dict] | None = None):
+                 tables_finder: Callable[[list, str], dict] | None = None,
+                 people_finder: Callable | None = None, embedder: Callable | None = None):
         self.root, self.data = root.resolve(), data.resolve()
         (self.data / "uploads").mkdir(parents=True, exist_ok=True)
         self.cfg_path = self.data / "config.json"
@@ -65,6 +87,14 @@ class App:
         self.cfg = self._load_cfg()
         self.detector_factory = detector_factory or yolo_factory(self.root / "models")
         self.tables_finder = tables_finder
+        self.people_finder = people_finder or yolo_people(self.root / "models")
+        self.embedder = embedder or Embedder(self.root / "models")
+        self.staff_path = self.data / "staff.json"         # примеры «сотрудник / гость» (отпечатки)
+        self.staff_examples: list[dict] = (json.loads(self.staff_path.read_text())["examples"]
+                                           if self.staff_path.exists() else [])
+        self._staff_check: float | None = None
+        self._staff_frame: dict | None = None             # кадр, который сейчас размечают
+        self.last_dets: list = []
         self.runner: LiveRunner | None = None
         self.phase, self.message = "idle", ""   # idle | starting | running | stopping | finished | error
         self._stop_req = False
@@ -239,6 +269,7 @@ class App:
     def _on_frame(self, frame, an, dets, t) -> None:
         alert = self.runner.opts.alert_wait_s if self.runner else self.cfg["alert_min"] * 60
         self.last_frame_at = time.time()
+        self.last_dets = dets
         self.notifier.check(an, t, alert)
         vis = annotate(frame, an, dets, t, alert)
         ok, jpg = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 72])
@@ -257,7 +288,8 @@ class App:
             self.message = "подключаюсь к источнику…"
             src = FrameSource(self.source_string())
             # LiveRunner создаём в этом потоке: соединение SQLite нельзя передавать между потоками
-            runner = LiveRunner(src, partial(TableAnalytics, zones, Params()), detect, self.data,
+            staff_model = StaffModel.from_examples(self.staff_examples)
+            runner = LiveRunner(src, partial(TableAnalytics, zones, Params(), staff_model=staff_model), detect, self.data,
                                 self.data / "tablevision.db",
                                 LiveOptions(fps=self.cfg["fps"], alert_wait_s=self.cfg["alert_min"] * 60),
                                 on_frame=self._on_frame)
@@ -303,6 +335,58 @@ class App:
             elif lost and gap < 10:
                 lost = False
                 self.notifier.send("Видео с камеры снова идёт, Turnly следит за столами.")
+
+    # ---------------------------------------------------------------- кто персонал
+    def staff_frame(self, fresh: bool = False) -> dict:
+        """Кадр с рамками людей, чтобы владелец отметил сотрудников."""
+        if self.phase == "running" and self.raw_frame is not None:
+            frame, boxes = self.raw_frame, [d.box for d in self.last_dets]
+        else:
+            if self.phase in ("starting", "stopping"):
+                raise RuntimeError("подождите секунду: анализ запускается или останавливается")
+            frame = self.snapshot(fresh=fresh)
+            boxes = self.people_finder(frame, MODELS[self.cfg["model"]])
+        if not boxes:
+            raise RuntimeError("на этом кадре нет людей")
+        self._staff_frame = {"id": secrets_id(), "frame": frame, "boxes": boxes}
+        ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return {"id": self._staff_frame["id"], "size": [frame.shape[1], frame.shape[0]],
+                "boxes": [[round(v) for v in b] for b in boxes], "img": base64.b64encode(jpg.tobytes()).decode()}
+
+    def staff_label(self, frame_id: str, staff: list[int]) -> None:
+        sf = self._staff_frame
+        if not sf or sf["id"] != frame_id:
+            raise RuntimeError("кадр устарел: нажмите «Другой кадр»")
+        staff = {int(i) for i in staff}
+        if not staff:
+            raise RuntimeError("отметьте на кадре хотя бы одного сотрудника")
+        feats = self.embedder(sf["frame"], sf["boxes"])
+        new = [{"feat": [round(float(x), 4) for x in f], "staff": i in staff} for i, f in enumerate(feats) if f is not None]
+        with self.lock:
+            self.staff_examples = (self.staff_examples + new)[-400:]
+            self._save_staff()
+        self._staff_frame = None
+
+    def staff_clear(self) -> None:
+        with self.lock:
+            self.staff_examples = []
+            self._save_staff()
+
+    def _save_staff(self) -> None:
+        tmp = self.staff_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"examples": self.staff_examples}), encoding="utf-8")
+        tmp.replace(self.staff_path)
+        m = StaffModel.from_examples(self.staff_examples)
+        self._staff_check = m.self_check() if m else None
+
+    def staff_status(self) -> dict:
+        n_staff = sum(e["staff"] for e in self.staff_examples)
+        if self._staff_check is None and self.staff_examples:
+            m = StaffModel.from_examples(self.staff_examples)
+            self._staff_check = m.self_check() if m else None
+        return {"staff": n_staff, "guests": len(self.staff_examples) - n_staff,
+                "ready": StaffModel.from_examples(self.staff_examples) is not None,
+                "check": None if self._staff_check is None else round(self._staff_check, 2)}
 
     # ---------------------------------------------------------------- Telegram
     def _tg_target(self):
@@ -419,7 +503,7 @@ class App:
         ph = self.cfg.get("phone") or {}
         cfg = {k: v for k, v in self.cfg.items() if k not in ("telegram", "phone")}
         return {**common, "message": self.message, "config": cfg, "zones": z, "videos": self.videos(),
-                "models": list(MODELS), "auto": self.auto,
+                "models": list(MODELS), "auto": self.auto, "staff": self.staff_status(),
                 "telegram": {"bot": tg.get("bot"), "chat": tg.get("chat"), "connected": bool(tg.get("chat_id")),
                              "error": self.notifier.last_error},
                 "phone": {"enabled": bool(ph.get("enabled")), "running": self.lan is not None,
@@ -569,6 +653,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.stop()
             elif u.path == "/api/upload":
                 return self._upload(q.get("name", "video.mp4"))
+            elif u.path == "/api/staff/frame":
+                return self._json(self.app.staff_frame(fresh=bool(self._body().get("fresh"))))
+            elif u.path == "/api/staff/label":
+                b = self._body()
+                self.app.staff_label(str(b.get("id")), b.get("staff") or [])
+            elif u.path == "/api/staff/clear":
+                self.app.staff_clear()
             elif u.path == "/api/telegram":
                 self.app.telegram_connect(self._body().get("token"))
             elif u.path == "/api/telegram/find":
