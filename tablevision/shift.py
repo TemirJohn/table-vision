@@ -431,3 +431,42 @@ cols.forEach((c, i) => {{
     if (d && cols[i + d]) {{ e.preventDefault(); cols[i + d].focus(); pick(cols[i + d]); }} }};
 }});
 </script></body></html>"""
+
+
+# ---------------------------------------------------------------- утренняя сводка в Telegram
+LAST_WEEK = ["в прошлый понедельник", "в прошлый вторник", "в прошлую среду", "в прошлый четверг",
+             "в прошлую пятницу", "в прошлую субботу", "в прошлое воскресенье"]
+
+
+def morning_text(data: dict, s: dict, prev: dict | None = None) -> str:
+    """Итоги суток для владельца одним сообщением. prev — summarize() того же окна неделю назад."""
+    d0 = datetime.fromtimestamp((data["from"] + data["to"]) / 2)   # день, на который пришлась середина суток
+    day = f"{WEEKDAYS[d0.weekday()].lower()}, {d0.day} {MONTHS[d0.month - 1]}"
+    k = s["kpi"]
+    lines = [f"☀️ Итоги за {day}", ""]
+    if not k["covered_min"] and not k["sessions"]:
+        lines.append("Turnly в эти сутки не следил за залом, поэтому итогов нет. "
+                     "Проверьте, что компьютер в кафе включён и Turnly запущен.")
+        return "\n".join(lines)
+    if not k["sessions"]:
+        lines.append("Гостей Turnly не видел.")
+        return "\n".join(lines)
+    head = plural(k["sessions"], "компания", "компании", "компаний")
+    head += f", {plural(k['guests'], 'гость', 'гостя', 'гостей')}" if k["guests"] else ""
+    pk = prev["kpi"] if prev else None
+    if pk and pk["covered_min"] >= 60:
+        diff = k["sessions"] - pk["sessions"]
+        when = LAST_WEEK[d0.weekday()]
+        head += (f". Столько же, сколько {when}" if diff == 0 else
+                 f". На {plural(abs(diff), 'компанию', 'компании', 'компаний')} {'больше' if diff > 0 else 'меньше'}, чем {when}")
+    lines.append(head + ".")
+    if k["wait_avg"] is not None:
+        lines.append(f"Официант подходил в среднем {_after(k['wait_avg'])}.")
+    notes = findings({**s, "_sessions": data["sessions"]})
+    if notes:
+        lines.append("")
+        mark = {"bad": "🔴", "good": "🟢", "info": "▫️"}
+        lines += [f"{mark[t]} {x}" for t, x in notes]
+    lines += ["", "Подробности по часам — в Turnly, вкладка «Отчёт»."]
+    return "\n".join(lines)
+

@@ -12,7 +12,7 @@ import re
 import threading
 import time
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -416,6 +416,63 @@ class App:
     def telegram_test(self) -> None:
         self.notifier.send_now("Проверка связи: Turnly на месте.")
 
+    # утренняя сводка: каждый день в cfg["morning"]["at"] — итоги прошедших суток (до этого времени)
+    def morning_settings(self) -> dict:
+        m = self.cfg.get("morning") or {}
+        return {"on": m.get("on", True), "at": m.get("at", "09:00")}
+
+    def set_morning(self, body: dict) -> None:
+        m = {**self.morning_settings(), **(self.cfg.get("morning") or {})}
+        if "on" in body:
+            m["on"] = bool(body["on"])
+        if "at" in body:
+            at = str(body["at"])
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+                raise ValueError("время сводки пишите как 09:00")
+            m["at"] = at
+        with self.lock:
+            self.cfg["morning"] = m
+            self._save_cfg()
+
+    def morning_message(self, until: datetime) -> str:
+        from tablevision.shift import morning_text
+        db, lim = self.data / "tablevision.db", self.cfg["alert_min"] * 60
+        t1 = until.timestamp()
+        t0 = t1 - 86400
+        empty = lambda a, b: {"from": a, "to": b, "sessions": [], "occupancy": []}  # noqa: E731
+        load = (lambda a, b: load_shift(db, a, b)) if db.exists() else empty
+        data, prev = load(t0, t1), load(t0 - 7 * 86400, t1 - 7 * 86400)
+        return morning_text(data, summarize(data, lim), summarize(prev, lim))
+
+    def morning_tick(self, now: datetime | None = None) -> bool:
+        """Пора ли отправить сводку — и отправить. Вызывается раз в полминуты; True, если отправили."""
+        now = now or datetime.now()
+        m = self.morning_settings()
+        if not m["on"] or not self._tg_target():
+            return False
+        h, mi = map(int, m["at"].split(":"))
+        at = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+        day = now.date().isoformat()
+        if now < at or (self.cfg.get("morning") or {}).get("sent") == day:
+            return False
+        with self.lock:
+            self.cfg["morning"] = {**m, **(self.cfg.get("morning") or {}), "sent": day}
+            self._save_cfg()
+        if now - at > timedelta(hours=6):   # компьютер включили к вечеру: утренняя сводка уже не к месту
+            return False
+        return self.notifier.send(self.morning_message(at))
+
+    def morning_test(self) -> None:
+        self.notifier.send_now(self.morning_message(datetime.now()))
+
+    def _morning_loop(self) -> None:
+        while True:
+            try:
+                self.morning_tick()
+            except Exception as e:  # noqa: BLE001 — сводка не должна ронять программу
+                print(f"утренняя сводка: {e}", flush=True)
+            time.sleep(30)
+
     def telegram_off(self) -> None:
         with self.lock:
             self.cfg.pop("telegram", None)
@@ -520,11 +577,11 @@ class App:
                     "config": {"alert_min": self.cfg["alert_min"]}}
         tg = self.cfg.get("telegram") or {}
         ph = self.cfg.get("phone") or {}
-        cfg = {k: v for k, v in self.cfg.items() if k not in ("telegram", "phone")}
+        cfg = {k: v for k, v in self.cfg.items() if k not in ("telegram", "phone", "morning")}
         return {**common, "message": self.message, "config": cfg, "zones": z, "videos": self.videos(),
                 "models": list(MODELS), "auto": self.auto, "staff": self.staff_status(),
                 "telegram": {"bot": tg.get("bot"), "chat": tg.get("chat"), "connected": bool(tg.get("chat_id")),
-                             "error": self.notifier.last_error},
+                             "error": self.notifier.last_error, "morning": self.morning_settings()},
                 "phone": {"enabled": bool(ph.get("enabled")), "running": self.lan is not None,
                           "url": self.phone_url(), "pin": ph.get("pin"), "error": self.lan_error}}
 
@@ -687,6 +744,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.telegram_test()
             elif u.path == "/api/telegram/off":
                 self.app.telegram_off()
+            elif u.path == "/api/morning":
+                self.app.set_morning(self._body())
+            elif u.path == "/api/morning/test":
+                self.app.morning_test()
             elif u.path == "/api/phone":
                 self.app.phone_start() if self._body().get("enabled") else self.app.phone_stop()
             elif u.path == "/api/phone/reset":
@@ -756,6 +817,7 @@ def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
             print(f"  Зал на телефоне: {app.phone_url() or 'нет сети'}\n", flush=True)
         except RuntimeError as e:
             print(f"  Зал на телефоне не включился: {e}\n", flush=True)
+    threading.Thread(target=app._morning_loop, name="morning", daemon=True).start()
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:

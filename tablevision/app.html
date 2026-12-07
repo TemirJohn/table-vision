@@ -190,6 +190,16 @@ ol.how a,.pcard a{color:inherit;font-weight:700}
 .pcard .field input[type=text]{min-width:0}
 .pcard .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
 .perr{color:var(--red);font-size:14px;font-weight:600;margin-top:12px}
+.morning{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.tog{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:start;cursor:pointer}
+.tog input{appearance:none;-webkit-appearance:none;width:40px;height:24px;border-radius:12px;background:var(--line);position:relative;margin:1px 0 0;cursor:pointer;transition:background .15s}
+.tog input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.tog input:checked{background:var(--green)}.tog input:checked::after{transform:translateX(16px)}
+.tog input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.tog b{display:block;font-size:16px}.tog small{display:block;color:var(--mut);font-size:14px;margin-top:2px;max-width:48ch}
+.mrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:14px 0 0 52px;font-size:15px}
+.mrow select{width:auto}
+@media (max-width:640px){.mrow{margin-left:0}}
 .access{display:grid;grid-template-columns:184px 1fr;gap:22px;align-items:center}
 @media (max-width:480px){.access{grid-template-columns:1fr}}
 .access .qr{width:184px;height:184px;border-radius:var(--r-md);overflow:hidden;box-shadow:0 0 0 1px var(--line);background:#fff}
@@ -835,6 +845,14 @@ function renderPhones(force) {
       <p class="mut">Сообщения приходят от бота ${tgLink(tg.bot)}. Чтобы они шли в общий чат официантов,
         добавьте бота в этот чат и подключите заново.</p>
       <div class="row"><button class="btn ink" id="tgTest">Отправить проверку</button><button class="btn quiet" id="tgOff">Отключить</button></div>`;
+    const m = tg.morning, times = [...new Set(["07:00", "08:00", "09:00", "10:00", "11:00", "12:00", m.at])].sort();
+    h += `<div class="morning">
+      <label class="tog"><input type="checkbox" id="mOn"${m.on ? " checked" : ""}>
+        <span><b>Утренняя сводка</b><small>Каждое утро итоги прошедших суток: сколько было гостей, где долго ждали официанта, сравнение с прошлой неделей.</small></span></label>
+      ${m.on ? `<div class="mrow"><label for="mAt">Присылать в</label>
+        <select id="mAt">${times.map(t => `<option${t === m.at ? " selected" : ""}>${t}</option>`).join("")}</select>
+        <button class="btn quiet" id="mTest">Прислать сейчас</button></div>` : ""}
+    </div>`;
   } else {
     const has = !!tg.bot;
     h += `<ol class="how">
@@ -886,6 +904,11 @@ function renderPhones(force) {
   act("tgFind", async b => { b.textContent = "Проверяю…"; await api("/api/telegram/find");
     toast("Готово: в Telegram пришло первое сообщение"); });
   act("tgTest", async () => { await api("/api/telegram/test"); toast("Отправлено, проверьте Telegram"); });
+  act("mTest", async b => { b.textContent = "Отправляю…"; await api("/api/morning/test"); toast("Сводка отправлена, проверьте Telegram"); });
+  if ($("mOn")) $("mOn").onchange = async e => { try { await api("/api/morning", {on: e.target.checked}); } catch (x) { toast(cap(x.message), true); }
+    await poll(); renderPhones(true); };
+  if ($("mAt")) $("mAt").onchange = async e => { try { await api("/api/morning", {at: e.target.value}); toast("Сводка будет приходить в " + e.target.value); }
+    catch (x) { toast(cap(x.message), true); } await poll(); renderPhones(true); };
   act("tgOff", async () => { if (tg.connected && !confirm("Отключить уведомления в Telegram?")) return; await api("/api/telegram/off"); });
   act("phOn", async b => { b.textContent = "Включаю…"; await api("/api/phone", {enabled: true}); });
   act("phOff", async () => { await api("/api/phone", {enabled: false}); });
