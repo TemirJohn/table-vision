@@ -1,0 +1,925 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turnly</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23fff'/%3E%3Cpath d='M43.1 14.2A21 21 0 1 1 19.1 15.5' fill='none' stroke='%2316171c' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M24.6 11.1L22.5 19.8L15.7 11.1Z' fill='%2316171c'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23e3262b'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:"Manrope";src:url(/static/Manrope.ttf) format("truetype");font-weight:200 800;font-display:swap}
+/*
+  Turnly. Красный значит только одно: «к этому столу пора подойти».
+  Кнопки и выбор — чернильные, служебное — серое.
+*/
+:root{
+  --paper:#f3f3f5; --card:#fff; --ink:#16171c; --mut:#6b6e78; --faint:#9a9ca5; --line:#e2e3e8; --soft:#ebebef;
+  --red:#e3262b; --red-soft:#fdecec; --amber:#d97706; --amber-soft:#fef3e2; --green:#15803d;
+  --r-lg:20px; --r-md:12px; --r-sm:8px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#101114; --card:#1a1b20; --ink:#f1f1f4; --mut:#a0a3ad; --faint:#70737d; --line:#2b2d34; --soft:#24262c;
+  --red-soft:#3a1517; --amber-soft:#33240e; --green:#4ade80;
+}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:500 15px/1.5 "Manrope",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--paper);color:var(--ink);
+  font-feature-settings:"tnum" 1}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em;line-height:1.2}
+p{margin:0}
+.mut{color:var(--mut)}
+
+/* ---------- шапка */
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--paper) 88%,transparent);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar{max-width:1280px;margin:0 auto;padding:0 24px;height:64px;display:flex;align-items:center;gap:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.03em}
+.brand svg{width:30px;height:30px;flex:none;border-radius:8px;background:#fff;box-shadow:0 0 0 1px var(--line)}
+nav{display:flex;gap:4px;align-self:stretch}
+nav button{border:0;background:none;padding:0 12px;cursor:pointer;color:var(--mut);font-weight:700;position:relative}
+nav button:hover{color:var(--ink)}
+nav button.on{color:var(--ink)}
+nav button.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--ink);border-radius:2px}
+.spacer{flex:1}
+.status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);white-space:nowrap}
+.status .dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.status.run .dot{background:var(--green);animation:pulse 2s ease-in-out infinite}
+.status.err{color:var(--red)}.status.err .dot{background:var(--red)}
+.status small{font-size:12px;color:var(--faint)}
+@keyframes pulse{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--green) 20%,transparent)}}
+
+/* ---------- кнопки */
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);height:40px;padding:0 16px;border-radius:var(--r-sm);cursor:pointer;
+  font-weight:700;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover{border-color:var(--faint)}
+.btn.ink{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.btn.ink:hover{opacity:.88}
+.btn.quiet{border-color:transparent;background:none;color:var(--mut)}
+.btn.quiet:hover{color:var(--ink);background:var(--soft)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+#startStop{min-width:150px;justify-content:center}
+#startStop.stop{background:var(--card);color:var(--ink);border-color:var(--line)}
+#startStop svg{width:12px;height:12px}
+
+main{max-width:1280px;margin:0 auto;padding:28px 24px 72px}
+section{display:none}section.on{display:block}
+
+/* ---------- Зал: фраза «к какому столу идти» + план зала */
+.gear{border:0;background:none;width:40px;height:40px;border-radius:var(--r-sm);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--mut)}
+.gear svg{width:22px;height:22px}
+.gear:hover,.gear.on{color:var(--ink);background:var(--soft)}
+.hero{padding:8px 0 26px;min-height:150px}
+.hero h1{font-size:clamp(34px,5.4vw,64px);line-height:1.02;letter-spacing:-.035em;font-weight:800}
+.hero p{font-size:clamp(17px,1.8vw,21px);color:var(--mut);margin-top:12px;max-width:52ch}
+.hero.alert h1{color:var(--red)}
+.hero.wait h1{color:var(--amber)}
+.hero.calm h1{color:var(--ink)}
+.hero .btn{margin-top:18px;height:46px;padding:0 22px;font-size:16px}
+.legend-row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:14px;font-size:13.5px;color:var(--mut)}
+.legend-row i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.l-alert{background:var(--red)}.l-wait{background:var(--amber)}.l-ok{background:var(--green)}.l-free{box-shadow:0 0 0 2px var(--line) inset}
+.hallfoot{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;margin-top:26px;padding-top:18px;border-top:1px solid var(--line)}
+.hallfoot p{color:var(--ink);font-size:15px;max-width:70ch}
+.hallfoot p a{color:inherit;font-weight:700}
+.video{background:#0d0e11;box-shadow:0 0 0 1px var(--line);border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.video img{width:100%;height:100%;object-fit:contain;display:block}
+.video .ph{padding:32px;max-width:440px;text-align:center;color:#a0a3ad;font-size:15px}
+.video.live{aspect-ratio:auto;min-height:200px}
+
+/* ---------- Настройки */
+.settings{max-width:1080px}
+.page-h{position:static!important;background:none!important;border:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;margin-bottom:24px}
+.page-h h1{font-size:30px}
+.owner{display:grid;gap:24px}
+.minutes{display:flex;flex-wrap:wrap;gap:8px}
+.minutes button{border:1px solid var(--line);background:var(--card);height:46px;padding:0 18px;border-radius:var(--r-md);font-weight:800;font-size:16px;cursor:pointer}
+.minutes button:hover{border-color:var(--faint)}
+.minutes button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.installer{margin-top:36px;border-top:1px solid var(--line)}
+.installer summary{list-style:none;cursor:pointer;padding:22px 0;display:flex;align-items:center;gap:14px}
+.installer summary::-webkit-details-marker{display:none}
+.installer summary::before{content:"";width:9px;height:9px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(-45deg);transition:transform .15s;flex:none;margin:0 4px}
+.installer[open] summary::before{transform:rotate(45deg)}
+.installer summary b{display:block;font-size:20px;font-weight:800;letter-spacing:-.01em}
+.installer summary span{color:var(--mut);font-size:14px}
+.installer .setup{padding-top:12px}
+
+/* ---------- Настройка: три шага по порядку */
+.setup{max-width:960px}
+.setup > header{position:static;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;margin-bottom:28px}
+.setup > header h1{font-size:30px}
+.setup > header p{color:var(--mut);margin-top:6px}
+.step{display:grid;grid-template-columns:36px 1fr;gap:0 18px;position:relative;padding-bottom:40px}
+.step:not(:last-child)::before{content:"";position:absolute;left:17px;top:44px;bottom:8px;width:2px;background:var(--line)}
+.step .num{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-weight:800}
+.step.done .num{background:var(--green);color:var(--card)}
+.step h2{font-size:20px;line-height:36px}
+.step .hint{color:var(--mut);margin:2px 0 16px;max-width:68ch}
+.step-body{grid-column:2}
+
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}
+@media (max-width:700px){.choices{grid-template-columns:1fr}}
+.choices button{border:1px solid var(--line);background:var(--card);border-radius:var(--r-md);padding:14px 16px;cursor:pointer;text-align:left;display:grid;gap:2px}
+.choices button b{font-weight:800}
+.choices button span{color:var(--mut);font-size:13px}
+.choices button:hover{border-color:var(--faint)}
+.choices button.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink) inset}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.field input[type=text],.field select,.field input[type=number],.field input[type=date],.field input[type=time]{
+  height:40px;border:1px solid var(--line);background:var(--card);border-radius:var(--r-sm);padding:0 12px}
+.field input[type=text]{flex:1;min-width:min(420px,100%)}
+.field input:focus,.field select:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 1px var(--ink) inset}
+.note{font-size:13px;color:var(--mut)}
+
+.draw{background:#0d0e11;border-radius:var(--r-lg);overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.draw-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px;background:#1a1b20}
+.draw-tools .btn{height:34px;padding:0 12px;font-size:14px;background:#2b2d34;border-color:#2b2d34;color:#f1f1f4}
+.draw-tools .btn:hover{border-color:#70737d}
+.draw-tools .btn.ink{background:#fff;border-color:#fff;color:#16171c}
+.draw-tools .sep{width:1px;height:20px;background:#3a3c44;margin:0 4px}
+.draw-tools .msg{color:#a0a3ad;font-size:13px;margin-left:6px}
+canvas{display:block;width:100%;cursor:crosshair}
+.draw-empty{aspect-ratio:16/9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;text-align:center;color:#a0a3ad}
+.draw-empty b{color:#f1f1f4;font-size:17px}
+.draw-empty.bad b{color:#ff8a8d}
+.draw-empty .btn{margin-top:12px;background:#fff;border-color:#fff;color:#16171c}
+.draw.noimg .draw-tools .btn{opacity:.35;pointer-events:none}
+.step{scroll-margin-top:84px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.chip{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:99px;padding:4px 4px 4px 10px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:7px}
+.chip i{width:10px;height:10px;border-radius:50%}
+.chip button{border:0;background:none;cursor:pointer;color:var(--faint);font-size:17px;line-height:1;width:24px;height:24px;border-radius:50%}
+.chip button:hover{background:var(--soft);color:var(--ink)}
+.saved{color:var(--green);font-weight:700;font-size:14px}
+.params{display:grid;gap:4px}
+.params .field{justify-content:space-between;padding:12px 0;margin:0;border-bottom:1px solid var(--line)}
+.params .field:last-of-type{border-bottom:0}
+.params label{font-weight:700}
+.params .note{display:block;font-weight:500}
+
+.opt{font-size:13px;font-weight:700;color:var(--mut);background:var(--soft);border-radius:99px;padding:3px 10px;margin-left:8px;vertical-align:3px;letter-spacing:0}
+.staff-sum{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px}
+.staff-sum .lvl{font-weight:700}
+.staff-sum .lvl.good{color:var(--green)}.staff-sum .lvl.mid{color:var(--amber)}.staff-sum .lvl.low{color:var(--red)}
+#scv{cursor:pointer}
+
+/* ---------- Телефоны */
+.phones{max-width:1080px}
+.phones > header{position:static;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;margin-bottom:28px}
+.phones > header h1{font-size:30px}
+.phones > header p{color:var(--mut);margin-top:6px}
+.pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+@media (max-width:900px){.pgrid{grid-template-columns:1fr}}
+.pcard{background:var(--card);border-radius:var(--r-lg);padding:26px 26px 24px;box-shadow:0 0 0 1px var(--line)}
+.pcard h2{font-size:22px}
+.pcard .lead{color:var(--mut);margin:6px 0 20px;max-width:56ch}
+.state{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin-bottom:14px}
+.state i{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.state.on i{background:var(--green)}.state.on{color:var(--green)}
+.state.bad i{background:var(--red)}.state.bad{color:var(--red)}
+ol.how{margin:0 0 18px;padding:0;list-style:none;counter-reset:how;display:grid;gap:14px}
+ol.how li{counter-increment:how;display:grid;grid-template-columns:28px 1fr;gap:12px}
+ol.how li::before{content:counter(how);width:28px;height:28px;border-radius:50%;background:var(--soft);font-weight:800;font-size:14px;
+  display:flex;align-items:center;justify-content:center}
+ol.how li.cur::before{background:var(--ink);color:var(--paper)}
+ol.how li.done::before{content:"✓";background:var(--green);color:var(--card)}
+ol.how li.later{color:var(--faint)}
+ol.how .field{margin:10px 0 0}
+ol.how a,.pcard a{color:inherit;font-weight:700}
+.pcard .field input[type=text]{min-width:0}
+.pcard .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.perr{color:var(--red);font-size:14px;font-weight:600;margin-top:12px}
+.access{display:grid;grid-template-columns:184px 1fr;gap:22px;align-items:center}
+@media (max-width:480px){.access{grid-template-columns:1fr}}
+.access .qr{width:184px;height:184px;border-radius:var(--r-md);overflow:hidden;box-shadow:0 0 0 1px var(--line);background:#fff}
+.access .qr img{width:100%;height:100%;display:block}
+.access dl{margin:0;display:grid;gap:12px}
+.access dt{font-size:13px;color:var(--mut)}
+.access dd{margin:0;font-weight:800;font-size:18px;letter-spacing:-.01em;word-break:break-all}
+.access dd.pin{font-size:30px;letter-spacing:.12em}
+.pnote{font-size:13.5px;color:var(--mut);margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+
+/* ---------- телефон: только просмотр */
+.viewer [data-admin]{display:none!important}
+
+/* ---------- Отчёты */
+.rbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}
+.rbar h1{font-size:30px;margin-right:12px}
+.rbar .field{margin:0}
+#rTo{flex:none;min-width:0;width:96px}
+.rbar .group{display:flex;flex:none;background:var(--soft);border-radius:var(--r-sm);padding:3px}
+.rbar .group button{border:0;background:none;height:34px;padding:0 14px;border-radius:6px;font-weight:700;cursor:pointer;color:var(--mut)}
+.rbar .group button.on{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);background:var(--card);box-shadow:0 0 0 1px var(--line)}
+
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,12px);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:var(--r-md);
+  font-size:14px;font-weight:600;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}.toast.bad{background:var(--red);color:#fff}
+
+@media (max-width:700px){
+  .bar{gap:14px;padding:0 14px;height:auto;flex-wrap:wrap;padding-top:10px}
+  nav{order:3;width:100%;height:44px}
+  .status{display:none}
+  main{padding:20px 14px 60px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M43.1 14.2A21 21 0 1 1 19.1 15.5" fill="none" stroke="#16171c" stroke-width="5" stroke-linecap="round"/>
+      <path d="M24.6 11.1L22.5 19.8L15.7 11.1Z" fill="#16171c" stroke="#16171c" stroke-width="1.5" stroke-linejoin="round"/><circle cx="32" cy="32" r="9" fill="#e3262b"/></svg>
+    Turnly
+  </div>
+  <nav>
+    <button data-tab="hall" class="on">Зал</button>
+    <button data-tab="reports">Отчёт</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="status" id="pill"><span class="dot"></span><span id="pillText">…</span></div>
+  <button class="btn ink" id="startStop" data-admin>Включить</button>
+  <button class="gear" data-tab="settings" data-admin aria-label="Настройки" title="Настройки">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.5 7.5 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4-2-1.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+  </button>
+</div></header>
+
+<main>
+<!-- ============================== ЗАЛ -->
+<section id="tab-hall" class="on">
+  <div class="hero" id="hero" aria-live="polite"><h1 id="heroTitle">&nbsp;</h1><p id="heroText"></p><div id="heroAct"></div></div>
+  <div class="video" id="video"></div>
+  <div class="legend-row" id="legend">
+    <span><i class="l-alert"></i>пора подойти</span><span><i class="l-wait"></i>ждут официанта</span>
+    <span><i class="l-ok"></i>официант был или стоит у стола</span><span><i class="l-free"></i>свободен</span>
+  </div>
+  <div class="hallfoot"><p id="todayLine"></p></div>
+</section>
+
+<!-- ============================== НАСТРОЙКИ -->
+<section id="tab-settings">
+  <div class="settings">
+    <header class="page-h"><h1>Настройки</h1></header>
+
+    <div class="owner">
+      <div class="pcard wait-card">
+        <h2>Сколько гости могут ждать официанта</h2>
+        <p class="lead">Дольше этого стол станет красным, а в Telegram придёт сообщение.</p>
+        <div class="minutes" id="alertPick">
+          <button data-min="2">2 мин</button><button data-min="3">3 мин</button><button data-min="5">5 мин</button>
+          <button data-min="7">7 мин</button><button data-min="10">10 мин</button>
+        </div>
+      </div>
+      <div class="pgrid">
+        <div class="pcard" id="tgCard"></div>
+        <div class="pcard" id="phCard"></div>
+      </div>
+    </div>
+
+    <details class="installer" id="installer">
+      <summary><div><b>Камера и столы</b><span>Для установщика. Настраивается один раз, когда ставят камеру.</span></div></summary>
+      <div class="setup">
+    <div class="step" id="step1">
+      <span class="num">1</span><h2>Камера</h2>
+      <div class="step-body">
+        <p class="hint">Камера в кафе, камера этого компьютера или запись, чтобы проверить, как всё работает.</p>
+        <div class="choices" id="srcType">
+          <button data-type="url"><b>Камера в кафе</b><span>IP-камера или эфир на YouTube</span></button>
+          <button data-type="webcam"><b>Камера компьютера</b><span>встроенная или подключённая</span></button>
+          <button data-type="file"><b>Видеозапись</b><span>проверить на готовом видео</span></button>
+        </div>
+        <div id="src-webcam" hidden>
+          <div class="field">
+            <select id="webcamNum">
+              <option value="0">Камера 1, обычно встроенная</option>
+              <option value="1">Камера 2, iPhone или внешняя</option>
+              <option value="2">Камера 3</option>
+            </select>
+          </div>
+          <p class="note">В первый раз Mac спросит разрешение на камеру. Разрешите.</p>
+        </div>
+        <div id="src-file" hidden>
+          <div class="field"><select id="videoList"></select>
+            <label class="btn">Загрузить видео<input type="file" id="upload" accept="video/*" hidden></label>
+            <span class="note" id="uploadMsg"></span></div>
+          <p class="note">Запись идёт в обычном темпе, как будто это живая камера.</p>
+        </div>
+        <div id="src-url" hidden>
+          <div class="field"><input type="text" id="camUrl" placeholder="rtsp://логин:пароль@192.168.1.10:554/stream1 или https://youtube.com/watch?v=…" spellcheck="false"></div>
+          <p class="note">Адрес камеры есть в её настройках или инструкции, ищите «RTSP». Компьютер и камера должны быть в одной сети.
+            Можно вставить ссылку на прямой эфир YouTube: Turnly будет смотреть его как камеру.</p>
+        </div>
+        <div class="field" style="margin-top:16px"><button class="btn ink" id="saveSrc">Сохранить и показать кадр</button></div>
+      </div>
+    </div>
+
+    <div class="step" id="step2">
+      <span class="num">2</span><h2>Столы</h2>
+      <div class="step-body">
+        <p class="hint">Кликайте по углам вокруг стола вместе со стульями, затем «Стол готов» или Enter. Так для каждого стола.
+          Можно попросить Turnly найти столы самому и потом поправить.</p>
+        <div class="draw noimg" id="drawBox">
+          <div class="draw-tools">
+            <button class="btn ink" id="zDone">Стол готов</button>
+            <button class="btn" id="zUndo">Убрать точку</button>
+            <span class="sep"></span>
+            <button class="btn" id="zAuto">Найти столы сами</button>
+            <button class="btn" id="zFresh">Другой кадр</button>
+            <button class="btn" id="zClear">Стереть все</button>
+            <span class="msg" id="autoMsg"></span>
+          </div>
+          <canvas id="cv" hidden></canvas>
+          <div class="draw-empty" id="drawEmpty"><b>Кадра пока нет</b><span>Выберите источник видео в шаге 1.</span></div>
+        </div>
+        <div class="chips" id="chips"></div>
+        <div class="field"><button class="btn ink" id="zSave">Сохранить столы</button><span id="zMsg" class="note"></span></div>
+      </div>
+    </div>
+
+    <div class="step" id="step4">
+      <span class="num">3</span><h2>Сотрудники <span class="opt">по желанию</span></h2>
+      <div class="step-body">
+        <p class="hint">Нажмите на каждого сотрудника на кадре: официантов, администратора, бармена. Остальные люди на этом кадре
+          будут считаться гостями. Хватит 3–5 разных кадров. Тогда Turnly узнаёт персонал по форме, а не только по тому, как люди ходят.</p>
+        <div class="draw noimg" id="staffBox">
+          <div class="draw-tools">
+            <button class="btn ink" id="sSave">Сохранить кадр</button>
+            <button class="btn" id="sFresh">Другой кадр</button>
+            <span class="msg" id="sMsg"></span>
+          </div>
+          <canvas id="scv" hidden></canvas>
+          <div class="draw-empty" id="sEmpty"><b>Кадр с людьми</b><span>Turnly найдёт людей на кадре, а вы отметите сотрудников.</span>
+            <button class="btn" id="sLoad">Показать кадр</button></div>
+        </div>
+        <div class="staff-sum" id="sSum"></div>
+      </div>
+    </div>
+
+    <div class="step" id="step3">
+      <span class="num">4</span><h2>Скорость работы</h2>
+      <div class="step-body">
+        <div class="params">
+          <div class="field">
+            <div><label for="model">Точность</label><span class="note">если видео тормозит, выберите «быстрее»</span></div>
+            <select id="model"></select>
+          </div>
+          <div class="field">
+            <div><label for="fps">Кадров в секунду</label><span class="note">больше — точнее, но тяжелее для компьютера</span></div>
+            <select id="fps"><option>3</option><option>5</option><option>8</option><option>10</option></select>
+          </div>
+        </div>
+        <div class="field" style="margin-top:12px"><button class="btn ink" id="saveParams">Сохранить</button></div>
+      </div>
+    </div>
+      </div>
+    </details>
+  </div>
+</section>
+
+
+<section id="tab-reports">
+  <div class="rbar">
+    <h1>Отчёт</h1>
+    <div class="group"><button id="rToday" class="on">Сегодня</button><button id="rYesterday">Вчера</button></div>
+    <div class="field">
+      <input type="date" id="rDate" aria-label="День">
+      <span class="mut">с</span><input type="time" id="rFrom" value="00:00" aria-label="С">
+      <span class="mut">до</span><input type="text" id="rTo" aria-label="До" placeholder="сейчас" inputmode="numeric" maxlength="5" style="width:96px" spellcheck="false">
+      <button class="btn ink" id="rShow">Показать</button>
+    </div>
+  </div>
+  <iframe id="report" title="Отчёт за смену"></iframe>
+</section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
+const mins = s => { const m = Math.round(s / 60); return m < 1 ? "меньше минуты" : m + " мин"; };
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100;
+  return n + " " + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many); };
+const guests = n => plural(n, "гость", "гостя", "гостей");
+const isYT = v => /^(https?:\/\/)?([a-z0-9-]+\.)?(youtube\.com\/(watch\?|live\/|shorts\/|embed\/)|youtu\.be\/)/i.test(String(v || "").trim());
+const cap = x => String(x).charAt(0).toUpperCase() + String(x).slice(1);
+let S = null;              // последний /api/status
+let setupLoaded = false;
+
+function toast(msg, bad) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : "");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = "toast", bad ? 5000 : 2500);
+}
+async function api(path, body, raw) {
+  const r = await fetch(path, {method: "POST", body: raw || JSON.stringify(body || {}),
+    headers: raw ? {} : {"Content-Type": "application/json"}});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ------------------------------------------------------------ вкладки
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
+  document.querySelectorAll("main > section").forEach(x => x.classList.toggle("on", x.id === "tab-" + name));
+  if (name === "settings") {
+    if (!setupLoaded) loadSetup();
+    renderPhones(true); syncAlert();
+    requestAnimationFrame(() => { draw(); drawStaff(); });
+  }
+  if (name === "reports" && !$("report").src) showReport(today());
+  if (name === "hall") requestAnimationFrame(renderHall);
+}
+function openInstaller() { showTab("settings"); $("installer").open = true; requestAnimationFrame(() => { draw(); drawStaff(); }); }
+$("installer").addEventListener("toggle", () => requestAnimationFrame(() => { draw(); drawStaff(); }));
+
+// ------------------------------------------------------------ статус и «Зал»
+const PHASE = {idle: "Выключен", starting: "Включается…", running: "Следит за залом", stopping: "Выключается…",
+  finished: "Видео закончилось", error: "Ошибка"};
+const hasZones = () => !!(S && S.zones && Object.keys(S.zones.zones || {}).length);
+const live = () => S && ["running", "stopping"].includes(S.phase) && S.state && S.state.tables;
+
+async function poll() {
+  try {
+    const r = await fetch("/api/status", {cache: "no-store"});
+    if (r.status === 401) return location.reload();   // телефон: код сменили — снова на страницу входа
+    S = await r.json();
+  } catch (e) { $("pillText").textContent = "Нет связи с программой"; $("pill").className = "status err"; return; }
+  const running = ["starting", "running", "stopping"].includes(S.phase);
+  document.body.classList.toggle("viewer", !!S.viewer);
+  $("pill").className = "status" + (S.phase === "running" ? " run" : S.phase === "error" ? " err" : "");
+  $("pillText").textContent = S.phase === "error" ? "Ошибка: " + (S.message || "") :
+    S.phase === "finished" ? "Видео закончилось" : PHASE[S.phase] || S.phase;
+  $("pill").title = S.phase === "running" && S.state ? `${S.state.fps} кадр/с` : "";
+  const btn = $("startStop");
+  btn.textContent = running ? "Выключить" : "Включить";
+  btn.hidden = !running;              // включают крупной кнопкой на главном экране
+  btn.classList.toggle("ink", !running); btn.classList.toggle("stop", running);
+  btn.disabled = S.phase === "stopping" || (!running && !hasZones());
+  btn.title = btn.disabled && !running ? "Сначала установщик настраивает камеру и столы" : "";
+  renderHall();
+  if (S.viewer) return;
+  markSteps();
+  renderStaffSum();
+  if ($("tab-settings").classList.contains("on")) { renderPhones(); syncAlert(); }
+  if (S.auto && S.auto.status === "running") $("autoMsg").textContent = S.auto.message || "ищу столы…";
+  if (S.auto && autoWaiting && S.auto.status !== "running") autoDone(S.auto);
+}
+
+// камера зала: столы обведены теми же цветами, что и в подсказке под видео
+let videoKey = null;
+function setVideo() {
+  const on = S.phase === "running" || S.phase === "starting";
+  const key = on ? "on" : "off";
+  if (key === videoKey) return;
+  videoKey = key;
+  $("video").classList.toggle("live", on);
+  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="Камера зала: столы обведены цветом">` :
+    `<div class="ph">Здесь будет камера зала, когда Turnly включён.</div>`;
+}
+
+const tableNo = name => { const m = String(name).match(/\d+/); return m ? m[0] : String(name).trim().slice(0, 1).toUpperCase(); };
+const toTable = name => /^\D*?\d+$/.test(String(name).trim()) ? "столу " + tableNo(name) : `столу «${name}»`;
+const toTables = names => names.length === 1 ? toTable(names[0]) :
+  "столам " + names.map(n => /^\D*?\d+$/.test(String(n).trim()) ? tableNo(n) : `«${n}»`).join(names.length === 2 ? " и " : ", ");
+const minutesWord = s => { const m = Math.max(1, Math.floor(s / 60)); return plural(m, "минуту", "минуты", "минут"); };
+
+function tableState(t, limit) {
+  if (!t) return "off";
+  if (!t.busy) return "free";
+  if (t.staff_here) return "ok";
+  if (t.waiting_s !== null && t.waiting_s >= limit) return "alert";
+  if (t.waiting_s !== null) return "wait";
+  return "ok";
+}
+
+function renderHero() {
+  const h = $("hero"); let cls = "calm", title, text = "", act = "";
+  if (!live()) {
+    if (!hasZones()) {
+      title = "Turnly ещё не настроен";
+      text = S.viewer ? "Камеру и столы настраивают на компьютере в кафе." : "Установщик подключает камеру и отмечает столы. Это делается один раз.";
+      act = S.viewer ? "" : '<button class="btn ink" onclick="openInstaller()">Настроить камеру и столы</button>';
+    } else if (S.phase === "starting") { title = "Включается…"; text = "Через несколько секунд здесь появятся столы."; }
+    else if (S.phase === "error") { title = "Turnly остановился"; text = cap(S.message || "Что-то пошло не так.") + (S.viewer ? "" : " Попробуйте включить снова.");
+      act = S.viewer ? "" : '<button class="btn ink" onclick="$(\'startStop\').click()">Включить снова</button>'; }
+    else if (S.phase === "finished") { title = "Видео закончилось"; text = "Это была проверка на записи. Итоги — в отчёте.";
+      act = (S.viewer ? "" : '<button class="btn ink" onclick="$(\'startStop\').click()">Включить снова</button> ') +
+        '<button class="btn" onclick="showTab(\'reports\')">Открыть отчёт</button>'; }
+    else { title = "Turnly выключен";
+      text = S.viewer ? "Его включают на компьютере в кафе. Как только включат, здесь появятся столы." : "Включите, и здесь будет видно, кто ждёт официанта.";
+      act = S.viewer ? "" : '<button class="btn ink" onclick="$(\'startStop\').click()">Включить</button>'; }
+  } else {
+    const st = S.state, limit = st.alert_wait_s, ts = st.tables;
+    const alerts = ts.filter(t => tableState(t, limit) === "alert").sort((a, b) => b.waiting_s - a.waiting_s);
+    const waits = ts.filter(t => tableState(t, limit) === "wait").sort((a, b) => b.waiting_s - a.waiting_s);
+    const busy = ts.filter(t => t.busy).length;
+    if (alerts.length) {
+      cls = "alert"; title = "Подойдите к " + toTables(alerts.slice(0, 3).map(t => t.name));
+      text = alerts.length === 1 ? `Гости ждут официанта ${minutesWord(alerts[0].waiting_s)}.`
+        : `Дольше всех ждут за ${toTable(alerts[0].name).replace("столу", "столом")}: ${minutesWord(alerts[0].waiting_s)}.`;
+      if (waits.length) text += ` Потом к ${toTable(waits[0].name)}.`;
+    } else if (waits.length) {
+      cls = "wait"; title = waits.length === 1 ? `Стол ${tableNo(waits[0].name)} ждёт официанта` : `${waits.length} стола ждут официанта`;
+      if (waits.length > 4) title = `${plural(waits.length, "стол ждёт", "стола ждут", "столов ждут")} официанта`;
+      text = waits.length === 1 ? `Ждут ${minutesWord(waits[0].waiting_s)}. Пока не долго.`
+        : `Дольше всех ждёт ${toTable(waits[0].name).replace("столу", "стол")}: ${minutesWord(waits[0].waiting_s)}. Пока не долго.`;
+    } else if (busy) {
+      title = "Все обслужены";
+      text = busy === ts.length ? "Все столы заняты, официант ко всем подходил." :
+        `Гости за ${plural(busy, "столом", "столами", "столами")}, официант ко всем подходил. Свободно: ${ts.length - busy}.`;
+    } else { title = "В зале пока никого"; text = `Все ${plural(ts.length, "стол", "стола", "столов")} свободны.`; }
+  }
+  h.className = "hero " + cls;
+  $("heroTitle").textContent = title; $("heroText").textContent = text; $("heroAct").innerHTML = act;
+}
+
+function renderToday() {
+  const d = S.today;
+  if (!d || !d.sessions) { $("todayLine").textContent = live() ? "Сегодня гостей пока не было." : ""; return; }
+  let t = `Сегодня ${plural(d.sessions, "компания", "компании", "компаний")}`;
+  if (d.wait_avg != null) t += `, официант подходил в среднем через ${minutesWord(d.wait_avg).replace(/^1 минуту$/, "минуту")}`;
+  t += ".";
+  if (d.long_wait) t += ` Долго ждали ${plural(d.long_wait, "раз", "раза", "раз")}.`;
+  $("todayLine").innerHTML = esc(t) + ' <a href="#" onclick="showTab(\'reports\');return false">Открыть отчёт</a>';
+}
+
+function renderHall() { if (!S) return; renderHero(); setVideo(); renderToday(); }
+
+$("startStop").onclick = async () => {
+  const running = ["starting", "running"].includes(S && S.phase);
+  try { await api(running ? "/api/stop" : "/api/start"); showTab("hall"); poll(); }
+  catch (e) { toast(cap(e.message), true); if (/столы/.test(e.message)) openInstaller(); }
+};
+
+// ------------------------------------------------------------ сколько можно ждать
+function syncAlert() {
+  if (!S || !S.config) return;
+  document.querySelectorAll("#alertPick button").forEach(b => b.classList.toggle("on", +b.dataset.min === +S.config.alert_min));
+}
+document.querySelectorAll("#alertPick button").forEach(b => b.onclick = async () => {
+  try {
+    await api("/api/config", {alert_min: +b.dataset.min}); await poll(); syncAlert(); renderPhones(true);
+    toast(["starting", "running"].includes(S.phase) ? `Сохранено: ${b.dataset.min} мин. Заработает, когда Turnly выключат и включат снова` : `Сохранено: ${b.dataset.min} мин`);
+  } catch (e) { toast(cap(e.message), true); }
+});
+
+// ------------------------------------------------------------ шаг 1: источник
+let srcType = "file";
+document.querySelectorAll("#srcType button").forEach(b => b.onclick = () => pickType(b.dataset.type));
+function pickType(t) {
+  srcType = t;
+  document.querySelectorAll("#srcType button").forEach(x => x.classList.toggle("on", x.dataset.type === t));
+  ["webcam", "file", "url"].forEach(k => $("src-" + k).hidden = k !== t);
+}
+function fillVideos(list, selected) {
+  $("videoList").innerHTML = list.map(v => `<option${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("")
+    || "<option disabled>записей нет, загрузите видео</option>";
+}
+function markSteps() {
+  $("step1").classList.toggle("done", frameOk || (!setupLoaded && hasZones()));
+  $("step2").classList.toggle("done", hasZones());
+  $("step4").classList.toggle("done", !!(S.staff && S.staff.ready));
+}
+async function loadSetup() {
+  if (!S) await poll();
+  const c = S.config;
+  pickType(c.source.type);
+  fillVideos(S.videos, c.source.type === "file" ? c.source.value : null);
+  if (c.source.type === "webcam") $("webcamNum").value = c.source.value;
+  if (c.source.type === "url") $("camUrl").value = c.source.value;
+  $("model").innerHTML = S.models.map(m => `<option${m === c.model ? " selected" : ""}>${m}</option>`).join("");
+  $("fps").value = String(c.fps | 0);
+  setupLoaded = true;
+  zones = S.zones ? JSON.parse(JSON.stringify(S.zones.zones)) : {};
+  loadFrame(false);
+}
+$("saveSrc").onclick = async () => {
+  const value = {webcam: $("webcamNum").value, file: $("videoList").value, url: $("camUrl").value}[srcType];
+  try {
+    await api("/api/config", {source: {type: srcType, value}});
+    await poll();
+    zones = S.zones ? JSON.parse(JSON.stringify(S.zones.zones)) : {};
+    cur = []; img = null;
+    toast("Источник сохранён");
+    loadFrame(false);
+  } catch (e) { toast(e.message, true); }
+};
+$("upload").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $("uploadMsg").textContent = `загружаю ${f.name}…`;
+  try {
+    const r = await api("/api/upload?name=" + encodeURIComponent(f.name), null, f);
+    await poll(); fillVideos(S.videos, r.value); $("uploadMsg").textContent = "загружено";
+  } catch (err) { $("uploadMsg").textContent = ""; toast(err.message, true); }
+  e.target.value = "";
+};
+
+// ------------------------------------------------------------ шаг 2: столы
+const cv = $("cv"), ctx = cv.getContext("2d");
+let img = null, zones = {}, cur = [], scale = 1;
+const COLORS = ["#ffd60a", "#4cc9f0", "#80ed99", "#ff8fab", "#c77dff", "#ffb703", "#90e0ef", "#f15bb5"];
+
+function frameState(title, text, bad) {
+  $("cv").hidden = true;
+  $("drawEmpty").hidden = false; $("drawEmpty").className = "draw-empty" + (bad ? " bad" : "");
+  $("drawBox").classList.add("noimg");
+  $("drawEmpty").innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>` +
+    (bad ? '<button class="btn" onclick="loadFrame(true)">Попробовать снова</button>' : "");
+}
+let frameOk = false;
+function loadFrame(fresh) {
+  const cam = S && S.config.source.type !== "file";
+  const ytSrc = isYT(S && S.config.source.value);
+  if (!img) frameState(ytSrc ? "Подключаюсь к эфиру YouTube" : cam ? "Подключаюсь к камере" : "Загружаю кадр",
+    cam ? "Это может занять до 15 секунд." : "Секунду.");
+  const im = new Image();
+  im.onload = () => { img = im; frameOk = true; $("cv").hidden = false; $("drawBox").classList.remove("noimg"); $("drawEmpty").hidden = true; markSteps(); draw(); };
+  im.onerror = async () => {
+    const r = await fetch("/api/snapshot.jpg").catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    img = null; frameOk = false; markSteps();
+    const yt = isYT(S && S.config.source.value);
+    frameState(yt ? "YouTube не отдал эфир" : cam ? "Камера не отдала картинку" : "Не получилось открыть видео",
+      yt ? cap(j.error || "Проверьте ссылку: это должен быть идущий сейчас эфир.") :
+      cam ? "Проверьте адрес, логин и пароль и что компьютер подключён к той же сети, что и камера." : (j.error || "Выберите другой файл."), true);
+  };
+  im.src = `/api/snapshot.jpg?fresh=${fresh ? 1 : 0}&t=${Date.now()}`;
+}
+function draw() {
+  if (!img || !cv.parentElement.clientWidth) return;
+  const w = cv.parentElement.clientWidth;
+  scale = w / img.naturalWidth;
+  cv.width = w * devicePixelRatio; cv.height = img.naturalHeight * scale * devicePixelRatio;
+  cv.style.height = img.naturalHeight * scale + "px";
+  ctx.setTransform(devicePixelRatio * scale, 0, 0, devicePixelRatio * scale, 0, 0);
+  ctx.drawImage(img, 0, 0);
+  const lw = 3 / scale;
+  Object.entries(zones).forEach(([name, poly], i) => {
+    const c = COLORS[i % COLORS.length];
+    ctx.beginPath(); poly.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+    ctx.fillStyle = c + "33"; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.stroke();
+    const [x0, y0] = poly.reduce(([a, b], [x, y]) => [Math.min(a, x), Math.min(b, y)], [1e9, 1e9]);
+    ctx.font = `800 ${15 / scale}px Manrope, sans-serif`;
+    const tw = ctx.measureText(name).width, pad = 8 / scale, h = 24 / scale;
+    ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x0, y0, tw + 2 * pad, h, 6 / scale); ctx.fill();
+    ctx.fillStyle = "#16171c"; ctx.fillText(name, x0 + pad, y0 + 17 / scale);
+  });
+  if (cur.length) {
+    ctx.beginPath(); cur.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = lw; ctx.setLineDash([8 / scale, 6 / scale]); ctx.stroke(); ctx.setLineDash([]);
+    cur.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 5 / scale, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); });
+  }
+  $("chips").innerHTML = Object.keys(zones).map((n, i) =>
+    `<span class="chip"><i style="background:${COLORS[i % COLORS.length]}"></i>${esc(n)}<button title="Удалить ${esc(n)}" aria-label="Удалить ${esc(n)}" data-del="${esc(n)}">×</button></span>`).join("") ||
+    '<span class="note">Столов пока нет. Кликните по первому углу стола на кадре.</span>';
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { delete zones[b.dataset.del]; draw(); });
+}
+window.addEventListener("resize", draw);
+cv.onclick = e => {
+  if (!img) return;
+  const r = cv.getBoundingClientRect();
+  cur.push([Math.round((e.clientX - r.left) / scale), Math.round((e.clientY - r.top) / scale)]);
+  draw();
+};
+function nextName() { let i = 1; while (zones["Стол " + i]) i++; return "Стол " + i; }
+function finishTable() {
+  if (cur.length < 3) return toast("Нужно хотя бы 3 точки вокруг стола", true);
+  zones[nextName()] = cur; cur = []; draw();
+}
+$("zDone").onclick = finishTable;
+$("zUndo").onclick = () => { cur.pop(); draw(); };
+$("zClear").onclick = () => { if (confirm("Стереть все столы на кадре?")) { zones = {}; cur = []; draw(); } };
+$("zFresh").onclick = () => loadFrame(true);
+document.addEventListener("keydown", e => {
+  if (!$("tab-settings").classList.contains("on") || !$("installer").open || ["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) return;
+  if (e.key === "Enter") finishTable();
+  if (e.key === "Backspace" || (e.key === "z" && (e.metaKey || e.ctrlKey))) { cur.pop(); draw(); }
+});
+$("zSave").onclick = async () => {
+  if (cur.length >= 3) finishTable();
+  if (!Object.keys(zones).length) return toast("Обведите хотя бы один стол", true);
+  try {
+    await api("/api/zones", {zones, size: img ? [img.naturalWidth, img.naturalHeight] : null});
+    $("zMsg").innerHTML = '<span class="saved">Столы сохранены. Можно нажимать «Запустить».</span>';
+    poll();
+  } catch (e) { toast(e.message, true); }
+};
+let autoWaiting = false;
+$("zAuto").onclick = async () => {
+  try { await api("/api/find-tables"); autoWaiting = true; $("autoMsg").textContent = "ищу столы…"; }
+  catch (e) { toast(e.message, true); }
+};
+function autoDone(a) {
+  autoWaiting = false;
+  $("autoMsg").textContent = a.message || "";
+  if (a.status === "done" && a.zones && Object.keys(a.zones).length) {
+    zones = {}; Object.values(a.zones).forEach(p => zones[nextName()] = p); cur = []; draw();
+    toast("Проверьте рамки и нажмите «Сохранить столы»");
+  } else if (a.status === "error") toast(a.message, true);
+}
+
+// ------------------------------------------------------------ шаг 3: параметры
+$("saveParams").onclick = async () => {
+  try {
+    await api("/api/config", {model: $("model").value, fps: +$("fps").value});
+    toast(["starting", "running"].includes(S && S.phase) ? "Сохранено. Заработает, когда Turnly выключат и включат снова" : "Сохранено");
+  } catch (e) { toast(e.message, true); }
+};
+
+// ------------------------------------------------------------ шаг 4: кто персонал
+const scv = $("scv"), sctx = scv.getContext("2d");
+let sFrame = null, sImg = null, sMarked = new Set(), sScale = 1;
+function staffEmpty(title, text, bad) {
+  scv.hidden = true; $("staffBox").classList.add("noimg");
+  $("sEmpty").hidden = false; $("sEmpty").className = "draw-empty" + (bad ? " bad" : "");
+  $("sMsg").textContent = "";
+  $("sEmpty").innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>` +
+    (title.startsWith("Ищу") ? "" : `<button class="btn" onclick="loadStaff(true)">${bad ? "Другой кадр" : "Показать кадр"}</button>`);
+}
+async function loadStaff(fresh) {
+  staffEmpty("Ищу людей на кадре", "Несколько секунд: в первый раз загружается модель.");
+  try {
+    sFrame = await api("/api/staff/frame", {fresh});
+    sMarked = new Set();
+    const im = new Image();
+    im.onload = () => { sImg = im; scv.hidden = false; $("sEmpty").hidden = true; $("staffBox").classList.remove("noimg"); drawStaff(); };
+    im.src = "data:image/jpeg;base64," + sFrame.img;
+  } catch (e) { sImg = null; staffEmpty("Не получилось", cap(e.message), true); }
+}
+function drawStaff() {
+  if (!sImg || !scv.parentElement.clientWidth) return;
+  const w = scv.parentElement.clientWidth; sScale = w / sImg.naturalWidth;
+  scv.width = w * devicePixelRatio; scv.height = sImg.naturalHeight * sScale * devicePixelRatio;
+  scv.style.height = sImg.naturalHeight * sScale + "px";
+  sctx.setTransform(devicePixelRatio * sScale, 0, 0, devicePixelRatio * sScale, 0, 0);
+  sctx.drawImage(sImg, 0, 0);
+  const lw = 2.5 / sScale;
+  sFrame.boxes.forEach(([x1, y1, x2, y2], i) => {
+    const on = sMarked.has(i);
+    sctx.lineWidth = on ? lw * 1.6 : lw;
+    sctx.strokeStyle = on ? "#d97706" : "rgba(255,255,255,.85)";
+    if (on) { sctx.fillStyle = "rgba(217,119,6,.22)"; sctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
+    sctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    if (on) {
+      sctx.font = `800 ${13 / sScale}px Manrope, sans-serif`;
+      const t = "персонал", tw = sctx.measureText(t).width, pad = 6 / sScale, h = 20 / sScale;
+      sctx.fillStyle = "#d97706"; sctx.beginPath(); sctx.roundRect(x1, y1 - h - 2 / sScale, tw + 2 * pad, h, 5 / sScale); sctx.fill();
+      sctx.fillStyle = "#fff"; sctx.fillText(t, x1 + pad, y1 - 7 / sScale);
+    }
+  });
+  const n = sMarked.size;
+  $("sMsg").textContent = `${plural(sFrame.boxes.length, "человек", "человека", "человек")} на кадре` +
+    (n ? `, сотрудников: ${n}` : ", нажмите на сотрудников");
+}
+window.addEventListener("resize", drawStaff);
+scv.onclick = e => {
+  if (!sImg) return;
+  const r = scv.getBoundingClientRect(), x = (e.clientX - r.left) / sScale, y = (e.clientY - r.top) / sScale;
+  // самая маленькая рамка под курсором: когда люди перекрываются, ближний обычно меньше
+  let best = -1, area = Infinity;
+  sFrame.boxes.forEach(([x1, y1, x2, y2], i) => { const a = (x2 - x1) * (y2 - y1);
+    if (x >= x1 && x <= x2 && y >= y1 && y <= y2 && a < area) { best = i; area = a; } });
+  if (best < 0) return;
+  sMarked.has(best) ? sMarked.delete(best) : sMarked.add(best);
+  drawStaff();
+};
+$("sFresh").onclick = () => loadStaff(true);
+$("sLoad").onclick = () => loadStaff(false);
+$("sSave").onclick = async () => {
+  if (!sFrame) return;
+  try {
+    await api("/api/staff/label", {id: sFrame.id, staff: [...sMarked]});
+    await poll(); renderStaffSum(true);
+    toast(["starting", "running"].includes(S.phase) ? "Кадр сохранён. Заработает, когда Turnly выключат и включат снова" : "Кадр сохранён. Покажите ещё один");
+    loadStaff(true);
+  } catch (e) { toast(cap(e.message), true); }
+};
+let staffKey = null;
+function renderStaffSum(force) {
+  const st = S && S.staff; if (!st) return;
+  const key = JSON.stringify(st); if (!force && key === staffKey) return; staffKey = key;
+  if (!st.staff && !st.guests) { $("sSum").innerHTML = '<span class="note">Примеров пока нет. Без них Turnly отличает персонал только по поведению.</span>'; return; }
+  let lvl = "";
+  if (!st.ready) { const need = [st.staff < 2 && plural(2 - st.staff, "сотрудника", "сотрудников", "сотрудников"),
+      st.guests < 3 && plural(3 - st.guests, "гостя", "гостей", "гостей")].filter(Boolean).join(" и ");
+    lvl = `<span class="lvl mid">Отметьте ещё ${need}</span>`; }
+  else if (st.check === null) lvl = "";
+  else { const pct = Math.round(st.check * 100);
+    lvl = pct >= 90 ? `<span class="lvl good">Форму узнаёт уверенно: ${pct}% примеров</span>`
+      : pct >= 75 ? `<span class="lvl mid">Узнаёт ${pct}% примеров. Покажите ещё пару кадров</span>`
+      : `<span class="lvl low">Форма плохо отличается от одежды гостей (${pct}%). Turnly будет больше смотреть на поведение</span>`; }
+  $("sSum").innerHTML = `<span>Отмечено: <b>${plural(st.staff, "сотрудник", "сотрудника", "сотрудников")}</b>, <b>${plural(st.guests, "гость", "гостя", "гостей")}</b></span>${lvl}
+    <button class="btn quiet" id="sClear">Удалить примеры</button>`;
+  $("sClear").onclick = async () => { if (!confirm("Удалить все отмеченные примеры?")) return;
+    try { await api("/api/staff/clear"); await poll(); renderStaffSum(true); } catch (e) { toast(cap(e.message), true); } };
+}
+
+// ------------------------------------------------------------ телефоны
+let phonesKey = null;
+const tgLink = bot => `<a href="https://t.me/${esc(bot)}" target="_blank" rel="noopener">@${esc(bot)}</a>`;
+function renderPhones(force) {
+  if (!S || S.viewer || !S.telegram) return;
+  const tg = S.telegram, ph = S.phone, lim = S.config.alert_min;
+  const key = JSON.stringify([tg, ph, lim]);
+  if (!force && key === phonesKey) return;   // не перерисовываем, пока человек вводит токен
+  phonesKey = key;
+
+  let h = `<h2>Уведомления в Telegram</h2>
+    <p class="lead">Turnly напишет, когда гости ждут официанта дольше ${String(lim).replace(".", ",")} мин, и если пропадёт видео с камеры.</p>`;
+  if (tg.connected) {
+    h += `<div class="state on"><i></i>Подключено: ${esc(tg.chat)}</div>
+      <p class="mut">Сообщения приходят от бота ${tgLink(tg.bot)}. Чтобы они шли в общий чат официантов,
+        добавьте бота в этот чат и подключите заново.</p>
+      <div class="row"><button class="btn ink" id="tgTest">Отправить проверку</button><button class="btn quiet" id="tgOff">Отключить</button></div>`;
+  } else {
+    const has = !!tg.bot;
+    h += `<ol class="how">
+      <li class="${has ? "done" : ""}"><div>Откройте в Telegram <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a>,
+        отправьте ему <b>/newbot</b> и придумайте боту имя.</div></li>
+      <li class="${has ? "done" : "cur"}"><div>BotFather пришлёт токен: длинную строку с двоеточием. Вставьте её сюда.
+        ${has ? `<p class="mut">Бот ${tgLink(tg.bot)} найден.</p>` :
+        `<div class="field"><input type="text" id="tgToken" placeholder="123456789:AAH…" spellcheck="false" autocomplete="off" aria-label="Токен бота">
+          <button class="btn ink" id="tgSave">Подключить</button></div>`}</div></li>
+      <li class="${has ? "cur" : "later"}"><div>Откройте ${has ? tgLink(tg.bot) : "бота"} и нажмите «Start».
+        Если сообщения нужны в общем чате официантов, добавьте бота туда.
+        ${has ? `<div class="field"><button class="btn ink" id="tgFind">Готово, проверить</button>
+          <button class="btn quiet" id="tgOff">Начать заново</button></div>` : ""}</div></li>
+    </ol>`;
+  }
+  if (tg.error) h += `<p class="perr">${esc(cap(tg.error))}</p>`;
+  $("tgCard").innerHTML = h;
+
+  h = `<h2>Зал на телефоне</h2>
+    <p class="lead">Список «Кто ждёт» и видео на телефоне администратора или официанта.
+      Телефон должен быть в том же Wi-Fi, что и этот компьютер.</p>`;
+  if (!ph.running) {
+    h += `<div class="row" style="margin-top:0"><button class="btn ink" id="phOn">Включить</button></div>
+      ${ph.error ? `<p class="perr">${esc(cap(ph.error))}</p>` : ""}
+      <p class="pnote">С телефона можно только смотреть зал и отчёты. Настраивать, включать и выключать Turnly можно только на этом компьютере.</p>`;
+  } else if (!ph.url) {
+    h += `<div class="state bad"><i></i>Компьютер не подключён к сети</div>
+      <p class="mut">Подключите его к Wi-Fi кафе, и здесь появится код для телефона.</p>
+      <div class="row"><button class="btn quiet" id="phOff">Выключить</button></div>`;
+  } else {
+    h += `<div class="state on"><i></i>Включено</div>
+      <div class="access">
+        <div class="qr"><img src="/api/phone-qr.svg?${encodeURIComponent(ph.url + ph.pin)}" alt="QR-код для входа с телефона"></div>
+        <dl><div><dt>Наведите камеру телефона на код или откройте адрес</dt><dd>${esc(ph.url)}</dd></div>
+          <div><dt>и введите код</dt><dd class="pin">${esc(ph.pin.slice(0, 3) + " " + ph.pin.slice(3))}</dd></div></dl>
+      </div>
+      <div class="row"><button class="btn" id="phReset">Сменить код</button><button class="btn quiet" id="phOff">Выключить</button></div>
+      <p class="pnote">«Сменить код» выведет все телефоны, которые уже вошли. Если Mac спросит, разрешить ли входящие подключения, нажмите «Разрешить».</p>`;
+  }
+  $("phCard").innerHTML = h;
+
+  const act = (id, fn) => { const b = $(id); if (b) b.onclick = async () => {
+    const t = b.textContent; b.disabled = true;
+    try { await fn(b); } catch (e) { toast(cap(e.message), true); }
+    finally { b.disabled = false; b.textContent = t; await poll(); renderPhones(true); }
+  }; };
+  act("tgSave", async b => { const v = $("tgToken").value.trim(); if (!v) throw new Error("вставьте токен от BotFather");
+    b.textContent = "Проверяю…"; await api("/api/telegram", {token: v}); });
+  act("tgFind", async b => { b.textContent = "Проверяю…"; await api("/api/telegram/find");
+    toast("Готово: в Telegram пришло первое сообщение"); });
+  act("tgTest", async () => { await api("/api/telegram/test"); toast("Отправлено, проверьте Telegram"); });
+  act("tgOff", async () => { if (tg.connected && !confirm("Отключить уведомления в Telegram?")) return; await api("/api/telegram/off"); });
+  act("phOn", async b => { b.textContent = "Включаю…"; await api("/api/phone", {enabled: true}); });
+  act("phOff", async () => { await api("/api/phone", {enabled: false}); });
+  act("phReset", async () => { if (!confirm("Сменить код? Все телефоны выйдут, войти можно будет с новым кодом.")) return;
+    await api("/api/phone/reset"); toast("Код сменён"); });
+  if ($("tgToken")) $("tgToken").onkeydown = e => { if (e.key === "Enter") $("tgSave").click(); };
+}
+
+// ------------------------------------------------------------ отчёты
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+function showReport(date) {
+  const to = $("rTo").value.trim().replace(/^(\d{1,2})[.:,\s]?(\d{2})$/, (_, h, m) => h.padStart(2, "0") + ":" + m);
+  if (to && !/^([01]\d|2[0-3]):[0-5]\d$/.test(to)) return toast("Время «до» пишите как 23:00", true);
+  $("rTo").value = to;
+  $("rDate").value = date;
+  const q = new URLSearchParams({date: $("rDate").value, from: $("rFrom").value, to: $("rTo").value});
+  $("report").src = "/report?" + q;
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const whole = $("rFrom").value === "00:00" && !$("rTo").value;
+  $("rToday").classList.toggle("on", whole && date === today());
+  $("rYesterday").classList.toggle("on", whole && date === ymd(y));
+}
+$("rToday").onclick = () => { $("rFrom").value = "00:00"; $("rTo").value = ""; showReport(today()); };
+$("rYesterday").onclick = () => { const d = new Date(); d.setDate(d.getDate() - 1);
+  $("rFrom").value = "00:00"; $("rTo").value = ""; showReport(ymd(d)); };
+// отчёт той же программы — подгоняем высоту рамки под содержимое, чтобы не было второй прокрутки
+$("report").onload = () => { try { const d = $("report").contentDocument;
+  $("report").style.height = d.documentElement.scrollHeight + 2 + "px"; } catch (e) {} };
+$("rShow").onclick = () => showReport($("rDate").value || today());
+
+poll().then(() => { if (!hasZones() && !S.viewer) openInstaller(); });
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

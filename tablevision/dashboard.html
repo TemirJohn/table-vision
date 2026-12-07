@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turnly — зал</title>
+<style>
+:root{--bg:#f6f6f4;--fg:#1b1b19;--mut:#6d6d67;--line:#e3e2dd;--card:#fff;--busy:#1b1b19;--wait:#d92d20;--ok:#16a34a;--staff:#ea580c}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe6;--mut:#9a9992;--line:#2c2c2a;--card:#1e1e1c;--busy:#ecebe6}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1100px;margin:0 auto;padding:28px 20px 48px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px;margin-bottom:20px}
+h1{font-size:24px;margin:0}
+.status{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+.stale .dot{background:var(--wait)}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.kpi b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.kpi span{color:var(--mut);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.t{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-height:150px;display:flex;flex-direction:column;gap:6px}
+.t .name{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:18px}
+.badge{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--line);color:var(--mut)}
+.t.busy .badge{background:var(--busy);color:var(--card)}
+.t.alert{border-color:var(--wait);box-shadow:0 0 0 2px var(--wait) inset}
+.t.alert .badge{background:var(--wait);color:#fff}
+.big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.line{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
+.line.warn{color:var(--wait);font-weight:600}
+.line.staff{color:var(--staff);font-weight:600}
+.empty{color:var(--mut)}
+footer{color:var(--mut);font-size:12px;margin-top:22px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Зал сейчас</h1>
+    <div class="status" id="status">подключаюсь…</div>
+  </header>
+  <div class="summary" id="summary"></div>
+  <div class="grid" id="grid"></div>
+  <footer>Гость — человек, неподвижно сидящий у стола. «Ждут» — гости сели, а к столу ещё никто не подходил.
+    Метрики эвристические, без распознавания лиц.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function render(st) {
+  const age = Date.now() / 1000 - st.updated;
+  const stale = st.stopped || age > 5;
+  $("status").className = "status" + (stale ? " stale" : "");
+  $("status").innerHTML = '<span class="dot"></span>' + (st.stopped ? "остановлено" :
+    stale ? "нет данных " + mmss(age) : "обновлено только что") +
+    ` · анализ ${st.fps} к/с · работает ${mmss(st.uptime_s)}` + (st.reconnects ? ` · переподключений ${st.reconnects}` : "");
+
+  const busy = st.tables.filter(t => t.busy);
+  const waiting = busy.filter(t => t.waiting_s !== null && t.waiting_s >= st.alert_wait_s);
+  $("summary").innerHTML = [
+    [`${busy.length}/${st.tables.length}`, "столов занято"],
+    [busy.reduce((a, t) => a + t.guests, 0), "гостей сейчас"],
+    [waiting.length, "долго ждут официанта"],
+    [st.sessions_closed, "сессий завершено"],
+  ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  $("grid").innerHTML = st.tables.map(t => {
+    const alert = t.waiting_s !== null && t.waiting_s >= st.alert_wait_s;
+    let body;
+    if (!t.busy) body = '<div class="empty">свободен</div>';
+    else body = `<div class="big">${t.guests} <span class="line">гост.</span></div>
+      <div class="line">сидят ${mmss(t.elapsed_s)} · подходов ${t.visits}</div>` +
+      (t.staff_here ? '<div class="line staff">персонал у стола</div>' :
+       t.waiting_s !== null ? `<div class="line${alert ? " warn" : ""}">ждут без подхода ${mmss(t.waiting_s)}</div>` :
+       `<div class="line">последний подход ${mmss(t.last_visit_ago_s)} назад</div>`);
+    return `<div class="t${t.busy ? " busy" : ""}${alert ? " alert" : ""}">
+      <div class="name">${esc(t.name)}<span class="badge">${alert ? "ждут!" : t.busy ? "занят" : "свободен"}</span></div>${body}</div>`;
+  }).join("");
+}
+
+async function tick() {
+  try {
+    const r = await fetch("state.json?" + Date.now(), {cache: "no-store"});
+    if (r.ok) render(await r.json());
+  } catch (e) {
+    $("status").className = "status stale";
+    $("status").innerHTML = '<span class="dot"></span>нет связи с live.py';
+  }
+}
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
