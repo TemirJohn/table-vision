@@ -513,10 +513,7 @@ class App:
                 state = None
         z = self.zones_for_source()
         common = {"phase": self.phase, "state": state, "has_db": (self.data / "tablevision.db").exists(),
-                  "source_label": self.source_label(), "today": self.today(),
-                  # места столов для плана зала: центр каждой зоны в координатах кадра
-                  "plan": {k: [round(sum(x for x, _ in v) / len(v)), round(sum(y for _, y in v) / len(v))]
-                           for k, v in (z or {}).get("zones", {}).items() if v}}
+                  "source_label": self.source_label(), "today": self.today()}
         if viewer:  # телефону — только то, что нужно для «Зала»: без адреса камеры, токенов и ключей
             return {**common, "viewer": True, "message": "" if "://" in self.message else self.message,
                     "zones": {"zones": {k: [] for k in z["zones"]}} if z else None,

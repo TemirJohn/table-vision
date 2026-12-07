@@ -76,34 +76,16 @@ section{display:none}section.on{display:block}
 .hero.wait h1{color:var(--amber)}
 .hero.calm h1{color:var(--ink)}
 .hero .btn{margin-top:18px;height:46px;padding:0 22px;font-size:16px}
-.floor{position:relative;background:var(--card);border-radius:var(--r-lg);box-shadow:0 0 0 1px var(--line);
-  background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:22px 22px;overflow:hidden}
-.tbl{position:absolute;transform:translate(-50%,calc(var(--d) / -2));display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;width:150px}
-.tbl .top{position:relative;width:var(--d);height:var(--d);border-radius:50%;background:var(--card);
-  box-shadow:0 0 0 3px var(--ring) inset;display:flex;align-items:center;justify-content:center}
-.tbl .no{font-weight:800;font-size:calc(var(--d) * .36);letter-spacing:-.03em;color:var(--ink)}
-.tbl .chair{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--ring);transform:translate(-50%,-50%)}
-.tbl b{font-size:15px;font-weight:800;line-height:1.2;color:var(--ring-text)}
-.tbl small{font-size:12.5px;color:var(--mut);line-height:1.2;margin-top:-3px}
-.tbl{--ring:var(--ink);--ring-text:var(--ink)}
-.tbl.s-free{--ring:var(--line);--ring-text:var(--faint)}
-.tbl.s-free .top{box-shadow:0 0 0 2px var(--line) inset}.tbl.s-free .no{color:var(--faint)}
-.tbl.s-off{--ring:var(--line);--ring-text:var(--faint)}.tbl.s-off .no{color:var(--faint)}
-.tbl.s-ok{--ring:var(--green);--ring-text:var(--green)}
-.tbl.s-wait{--ring:var(--amber);--ring-text:var(--amber)}
-.tbl.s-alert{--ring:var(--red);--ring-text:var(--red)}
-.tbl.s-alert .top{background:var(--red)}.tbl.s-alert .no{color:#fff}
-.tbl.s-alert .top::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:3px solid var(--red);animation:ping 1.6s ease-out infinite}
-@keyframes ping{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(1.35)}}
 .legend-row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:14px;font-size:13.5px;color:var(--mut)}
 .legend-row i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:-1px}
 .l-alert{background:var(--red)}.l-wait{background:var(--amber)}.l-ok{background:var(--green)}.l-free{box-shadow:0 0 0 2px var(--line) inset}
 .hallfoot{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;margin-top:26px;padding-top:18px;border-top:1px solid var(--line)}
 .hallfoot p{color:var(--ink);font-size:15px;max-width:70ch}
 .hallfoot p a{color:inherit;font-weight:700}
-.video{margin-top:18px;background:#0d0e11;box-shadow:0 0 0 1px var(--line);border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.video{background:#0d0e11;box-shadow:0 0 0 1px var(--line);border-radius:var(--r-lg);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .video img{width:100%;height:100%;object-fit:contain;display:block}
-.video .ph{padding:32px;max-width:440px;text-align:center;color:#a0a3ad}
+.video .ph{padding:32px;max-width:440px;text-align:center;color:#a0a3ad;font-size:15px}
+.video.live{aspect-ratio:auto;min-height:200px}
 
 /* ---------- Настройки */
 .settings{max-width:1080px}
@@ -267,13 +249,12 @@ iframe{width:100%;height:900px;display:block;border:0;border-radius:var(--r-lg);
 <!-- ============================== ЗАЛ -->
 <section id="tab-hall" class="on">
   <div class="hero" id="hero" aria-live="polite"><h1 id="heroTitle">&nbsp;</h1><p id="heroText"></p><div id="heroAct"></div></div>
-  <div class="floor" id="floor" aria-label="План зала"></div>
+  <div class="video" id="video"></div>
   <div class="legend-row" id="legend">
     <span><i class="l-alert"></i>пора подойти</span><span><i class="l-wait"></i>ждут официанта</span>
     <span><i class="l-ok"></i>официант был или стоит у стола</span><span><i class="l-free"></i>свободен</span>
   </div>
-  <div class="hallfoot"><p id="todayLine"></p><button class="btn quiet" id="videoToggle">Показать видео</button></div>
-  <div class="video" id="video" hidden></div>
+  <div class="hallfoot"><p id="todayLine"></p></div>
 </section>
 
 <!-- ============================== НАСТРОЙКИ -->
@@ -479,7 +460,6 @@ async function poll() {
   btn.classList.toggle("ink", !running); btn.classList.toggle("stop", running);
   btn.disabled = S.phase === "stopping" || (!running && !hasZones());
   btn.title = btn.disabled && !running ? "Сначала установщик настраивает камеру и столы" : "";
-  if (videoShown) setVideo();
   renderHall();
   if (S.viewer) return;
   markSteps();
@@ -489,18 +469,16 @@ async function poll() {
   if (S.auto && autoWaiting && S.auto.status !== "running") autoDone(S.auto);
 }
 
-// видео — по кнопке: владельцу нужен ответ, а не картинка с рамками
-let videoShown = false, videoKey = null;
-$("videoToggle").onclick = () => { videoShown = !videoShown; $("video").hidden = !videoShown;
-  $("videoToggle").textContent = videoShown ? "Скрыть видео" : "Показать видео"; videoKey = null;
-  if (videoShown) setVideo(); else $("video").innerHTML = ""; };
+// камера зала: столы обведены теми же цветами, что и в подсказке под видео
+let videoKey = null;
 function setVideo() {
   const on = S.phase === "running" || S.phase === "starting";
   const key = on ? "on" : "off";
   if (key === videoKey) return;
   videoKey = key;
-  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="Видео зала с отметками столов">` :
-    `<div class="ph">Видео появится, когда Turnly включён.</div>`;
+  $("video").classList.toggle("live", on);
+  $("video").innerHTML = on ? `<img src="/video.mjpg?${Date.now()}" alt="Камера зала: столы обведены цветом">` :
+    `<div class="ph">Здесь будет камера зала, когда Turnly включён.</div>`;
 }
 
 const tableNo = name => { const m = String(name).match(/\d+/); return m ? m[0] : String(name).trim().slice(0, 1).toUpperCase(); };
@@ -559,69 +537,6 @@ function renderHero() {
   $("heroTitle").textContent = title; $("heroText").textContent = text; $("heroAct").innerHTML = act;
 }
 
-// план зала: столы там же, где их видит камера; точки вокруг — гости
-function renderFloor() {
-  const names = Object.keys(S.plan || {});
-  $("floor").hidden = $("legend").hidden = !names.length;
-  if (!names.length) return;
-  const st = live() ? S.state : null, limit = st ? st.alert_wait_s : 300;
-  const byName = Object.fromEntries((st ? st.tables : []).map(t => [t.name, t]));
-  const W = $("floor").clientWidth || 800;
-  const D = Math.round(Math.max(58, Math.min(104, W / (names.length > 8 ? 11 : 8))));
-  const pts = names.map(n => S.plan[n]);
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const padX = D * .9 + 20, padY = D * .5 + 26;
-  const spanX = Math.max(x1 - x0, 1), spanY = Math.max(y1 - y0, 1);
-  // план не выше нужного: камера смотрит сбоку, по высоте столы и так сжаты
-  let H = Math.round(Math.max(D * 2.8, Math.min(W * .4, 440, (W - 2 * padX) * spanY / spanX * .7 + 2 * padY + D)));
-  // координаты кадра -> плоскость плана, потом раздвигаем столы, чтобы подписи не налезали
-  const pos = pts.map(([x, y]) => [x1 === x0 ? W / 2 : padX + (x - x0) / spanX * (W - 2 * padX),
-                                    y1 === y0 ? H / 2 : padY + (y - y0) / spanY * (H - 2 * padY - D * .6)]);
-  const minDx = Math.max(D * 1.15, 138), minDy = D + 50;
-  for (let it = 0; it < 80; it++) {
-    let moved = false;
-    for (let a = 0; a < pos.length; a++) for (let b = a + 1; b < pos.length; b++) {
-      const dx = pos[b][0] - pos[a][0], dy = pos[b][1] - pos[a][1];
-      if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
-        moved = true;
-        const ox = (minDx - Math.abs(dx)) / 2, oy = (minDy - Math.abs(dy)) / 2;
-        if (ox / minDx < oy / minDy) { const s = dx >= 0 ? 1 : -1; pos[a][0] -= s * ox; pos[b][0] += s * ox; }
-        else { const s = dy >= 0 ? 1 : -1; pos[a][1] -= s * oy; pos[b][1] += s * oy; }
-      }
-    }
-    pos.forEach(p => { p[0] = Math.min(W - Math.max(78, padX - 40), Math.max(Math.max(78, padX - 40), p[0])); p[1] = Math.min(H - D * .6 - 18, Math.max(D / 2 + 12, p[1])); });
-    if (!moved) break;
-  }
-  if (W < 600) {   // телефон: план не помещается — сетка, срочные столы первыми
-    const rank = {alert: 0, wait: 1, ok: 2, free: 3, off: 4};
-    const order = names.map((n, i) => i).sort((a, b) => {
-      const sa = st ? tableState(byName[names[a]], limit) : "off", sb = st ? tableState(byName[names[b]], limit) : "off";
-      return rank[sa] - rank[sb] || ((byName[names[b]] || {}).waiting_s || 0) - ((byName[names[a]] || {}).waiting_s || 0);
-    });
-    const cols = Math.max(2, Math.floor(W / 120)), cw = W / cols, rh = D + 78;
-    order.forEach((idx, k) => { pos[idx] = [cw * (k % cols + .5), 22 + D / 2 + rh * Math.floor(k / cols)]; });
-    H = 22 + rh * Math.ceil(names.length / cols) - 8;
-  }
-  $("floor").style.height = H + "px";
-  $("floor").innerHTML = names.map((n, i) => {
-    const t = byName[n], s = st ? tableState(t, limit) : "off";
-    let lbl = "", sub = "";
-    if (s === "free") lbl = "свободен";
-    else if (s === "alert") { lbl = "ждут " + mmss(t.waiting_s); sub = t.guests ? guests(t.guests) : ""; }
-    else if (s === "wait") { lbl = "ждут " + mmss(t.waiting_s); sub = t.guests ? guests(t.guests) : ""; }
-    else if (s === "ok") { lbl = t.staff_here ? "официант у стола" : "обслужены";
-      sub = !t.staff_here && t.last_visit_ago_s != null ? (t.last_visit_ago_s < 60 ? "только что" : mins(t.last_visit_ago_s) + " назад") : (t.guests ? guests(t.guests) : ""); }
-    const k = s === "off" || s === "free" ? 0 : Math.min(t.guests || 0, 8);
-    // стулья — сверху и по бокам: снизу подпись
-    const step = k > 1 ? Math.min(Math.PI / 3, (4 * Math.PI / 3) / (k - 1)) : 0;
-    const chairs = Array.from({length: k}, (_, j) => { const a = -Math.PI / 2 + (j - (k - 1) / 2) * step;
-      return `<i class="chair" style="left:${50 + 59 * Math.cos(a)}%;top:${50 + 59 * Math.sin(a)}%"></i>`; }).join("");
-    return `<div class="tbl s-${s}" style="left:${pos[i][0]}px;top:${pos[i][1]}px;--d:${D}px" title="${esc(n)}">
-      <div class="top"><span class="no">${esc(tableNo(n))}</span>${chairs}</div>${lbl ? `<b>${lbl}</b>` : ""}${sub ? `<small>${sub}</small>` : ""}</div>`;
-  }).join("");
-}
-
 function renderToday() {
   const d = S.today;
   if (!d || !d.sessions) { $("todayLine").textContent = live() ? "Сегодня гостей пока не было." : ""; return; }
@@ -632,8 +547,7 @@ function renderToday() {
   $("todayLine").innerHTML = esc(t) + ' <a href="#" onclick="showTab(\'reports\');return false">Открыть отчёт</a>';
 }
 
-function renderHall() { if (!S) return; renderHero(); renderFloor(); renderToday(); }
-window.addEventListener("resize", () => S && renderFloor());
+function renderHall() { if (!S) return; renderHero(); setVideo(); renderToday(); }
 
 $("startStop").onclick = async () => {
   const running = ["starting", "running"].includes(S && S.phase);

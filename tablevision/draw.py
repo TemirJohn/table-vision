@@ -81,7 +81,7 @@ def annotate(frame, a: TableAnalytics, dets, t, alert_wait_s: float | None = 300
         elif waiting is not None:
             color, text, fg = AMBER, f"{z}   ждут {_mmss(waiting)}", WHITE
         else:
-            color, text, fg = GREEN, f"{z}   {guests}, обслужены", WHITE
+            color, text, fg = GREEN, f"{z}   {guests}, обслужены" if st.get("guests") else f"{z}   обслужены", WHITE
         outlines.append((poly, color, 2))
         labels.append((x, y, text, color, fg))
     frame = cv2.addWeighted(overlay, 0.18, frame, 0.82, 0)
