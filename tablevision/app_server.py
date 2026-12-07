@@ -12,7 +12,7 @@ import re
 import threading
 import time
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +29,7 @@ from tablevision.live import LiveOptions, LiveRunner
 from tablevision.shift import load_shift, render_shift, summarize
 from tablevision import youtube
 from tablevision.source import FrameSource
+from tablevision import demo
 from tablevision.telegram import Notifier, TelegramError, check_token, find_chat
 
 def secrets_id() -> str:
@@ -79,8 +80,10 @@ def yolo_people(models_dir: Path) -> Callable:
 class App:
     def __init__(self, root: Path, data: Path, detector_factory: Callable[[str], Callable] | None = None,
                  tables_finder: Callable[[list, str], dict] | None = None,
-                 people_finder: Callable | None = None, embedder: Callable | None = None):
+                 people_finder: Callable | None = None, embedder: Callable | None = None, demo: bool = False):
         self.root, self.data = root.resolve(), data.resolve()
+        self.demo = demo                      # демо: запись по кругу, без Telegram и телефона
+        self._demo_proc = None                # демо, запущенное кнопкой из настоящего Turnly
         (self.data / "uploads").mkdir(parents=True, exist_ok=True)
         self.cfg_path = self.data / "config.json"
         self.lock = threading.RLock()
@@ -287,7 +290,7 @@ class App:
             if self._stop_req:
                 return
             self.message = "подключаюсь к источнику…"
-            src = FrameSource(self.source_string())
+            src = FrameSource(self.source_string(), loop_file=self.demo)
             # LiveRunner создаём в этом потоке: соединение SQLite нельзя передавать между потоками
             staff_model = StaffModel.from_examples(self.staff_examples)
             runner = LiveRunner(src, partial(TableAnalytics, zones, Params(), staff_model=staff_model), detect, self.data,
@@ -395,6 +398,8 @@ class App:
         return (tg["token"], tg["chat_id"]) if tg.get("token") and tg.get("chat_id") else None
 
     def telegram_connect(self, token: str) -> None:
+        if self.demo:
+            raise RuntimeError("в демо Telegram не подключается")
         token = str(token or "").strip()
         bot = check_token(token)
         with self.lock:
@@ -416,6 +421,63 @@ class App:
     def telegram_test(self) -> None:
         self.notifier.send_now("Проверка связи: Turnly на месте.")
 
+    # утренняя сводка: каждый день в cfg["morning"]["at"] — итоги прошедших суток (до этого времени)
+    def morning_settings(self) -> dict:
+        m = self.cfg.get("morning") or {}
+        return {"on": m.get("on", True), "at": m.get("at", "09:00")}
+
+    def set_morning(self, body: dict) -> None:
+        m = {**self.morning_settings(), **(self.cfg.get("morning") or {})}
+        if "on" in body:
+            m["on"] = bool(body["on"])
+        if "at" in body:
+            at = str(body["at"])
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+                raise ValueError("время сводки пишите как 09:00")
+            m["at"] = at
+        with self.lock:
+            self.cfg["morning"] = m
+            self._save_cfg()
+
+    def morning_message(self, until: datetime) -> str:
+        from tablevision.shift import morning_text
+        db, lim = self.data / "tablevision.db", self.cfg["alert_min"] * 60
+        t1 = until.timestamp()
+        t0 = t1 - 86400
+        empty = lambda a, b: {"from": a, "to": b, "sessions": [], "occupancy": []}  # noqa: E731
+        load = (lambda a, b: load_shift(db, a, b)) if db.exists() else empty
+        data, prev = load(t0, t1), load(t0 - 7 * 86400, t1 - 7 * 86400)
+        return morning_text(data, summarize(data, lim), summarize(prev, lim))
+
+    def morning_tick(self, now: datetime | None = None) -> bool:
+        """Пора ли отправить сводку — и отправить. Вызывается раз в полминуты; True, если отправили."""
+        now = now or datetime.now()
+        m = self.morning_settings()
+        if not m["on"] or not self._tg_target():
+            return False
+        h, mi = map(int, m["at"].split(":"))
+        at = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+        day = now.date().isoformat()
+        if now < at or (self.cfg.get("morning") or {}).get("sent") == day:
+            return False
+        with self.lock:
+            self.cfg["morning"] = {**m, **(self.cfg.get("morning") or {}), "sent": day}
+            self._save_cfg()
+        if now - at > timedelta(hours=6):   # компьютер включили к вечеру: утренняя сводка уже не к месту
+            return False
+        return self.notifier.send(self.morning_message(at))
+
+    def morning_test(self) -> None:
+        self.notifier.send_now(self.morning_message(datetime.now()))
+
+    def _morning_loop(self) -> None:
+        while True:
+            try:
+                self.morning_tick()
+            except Exception as e:  # noqa: BLE001 — сводка не должна ронять программу
+                print(f"утренняя сводка: {e}", flush=True)
+            time.sleep(30)
+
     def telegram_off(self) -> None:
         with self.lock:
             self.cfg.pop("telegram", None)
@@ -424,6 +486,8 @@ class App:
 
     # ---------------------------------------------------------------- телефон
     def phone_start(self) -> None:
+        if self.demo:
+            raise RuntimeError("в демо зал на телефоне не включается")
         with self.lock:
             ph = self.cfg.setdefault("phone", {})
             ph.setdefault("key", phone.new_key())
@@ -513,18 +577,18 @@ class App:
                 state = None
         z = self.zones_for_source()
         common = {"phase": self.phase, "state": state, "has_db": (self.data / "tablevision.db").exists(),
-                  "source_label": self.source_label(), "today": self.today()}
+                  "source_label": self.source_label(), "today": self.today(), "demo": self.demo}
         if viewer:  # телефону — только то, что нужно для «Зала»: без адреса камеры, токенов и ключей
             return {**common, "viewer": True, "message": "" if "://" in self.message else self.message,
                     "zones": {"zones": {k: [] for k in z["zones"]}} if z else None,
                     "config": {"alert_min": self.cfg["alert_min"]}}
         tg = self.cfg.get("telegram") or {}
         ph = self.cfg.get("phone") or {}
-        cfg = {k: v for k, v in self.cfg.items() if k not in ("telegram", "phone")}
+        cfg = {k: v for k, v in self.cfg.items() if k not in ("telegram", "phone", "morning")}
         return {**common, "message": self.message, "config": cfg, "zones": z, "videos": self.videos(),
                 "models": list(MODELS), "auto": self.auto, "staff": self.staff_status(),
                 "telegram": {"bot": tg.get("bot"), "chat": tg.get("chat"), "connected": bool(tg.get("chat_id")),
-                             "error": self.notifier.last_error},
+                             "error": self.notifier.last_error, "morning": self.morning_settings()},
                 "phone": {"enabled": bool(ph.get("enabled")), "running": self.lan is not None,
                           "url": self.phone_url(), "pin": ph.get("pin"), "error": self.lan_error}}
 
@@ -536,7 +600,34 @@ class App:
             return "<p style='font:16px sans-serif;padding:24px'>Данных пока нет — запустите анализ.</p>"
         start, end = period(q.get("date") or None, q.get("from") or None, q.get("to") or None, datetime.now())
         data = load_shift(db, start.timestamp(), end.timestamp())
-        return render_shift(data, summarize(data, alert_wait_s=self.cfg["alert_min"] * 60))
+        return render_shift(data, summarize(data, alert_wait_s=self.cfg["alert_min"] * 60), demo=self.demo)
+
+    # ---------------------------------------------------------------- демо из настоящего Turnly
+    DEMO_PORT = 8100
+
+    def demo_launch(self) -> str:
+        """Запустить демо отдельной программой (свои данные, свой порт) и вернуть адрес."""
+        import subprocess
+        import sys
+        import urllib.request
+        url = f"http://127.0.0.1:{self.DEMO_PORT}"
+        if self._demo_proc is None or self._demo_proc.poll() is not None:
+            self._demo_proc = subprocess.Popen(
+                [sys.executable, str(self.root / "app.py"), "--demo", "--no-browser", "--port", str(self.DEMO_PORT)],
+                cwd=self.root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(url + "/api/status", timeout=1).close()
+                return url
+            except OSError:
+                if self._demo_proc.poll() is not None:
+                    raise RuntimeError(f"демо не запустилось: порт {self.DEMO_PORT} занят или нет записи {demo.VIDEO}")
+                time.sleep(0.3)
+        raise RuntimeError("демо запускается слишком долго, попробуйте ещё раз")
+
+    def demo_close(self) -> None:
+        if self._demo_proc and self._demo_proc.poll() is None:
+            self._demo_proc.terminate()
 
 
 # -------------------------------------------------------------------- HTTP
@@ -687,6 +778,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.telegram_test()
             elif u.path == "/api/telegram/off":
                 self.app.telegram_off()
+            elif u.path == "/api/demo":
+                return self._json({"url": self.app.demo_launch()})
+            elif u.path == "/api/morning":
+                self.app.set_morning(self._body())
+            elif u.path == "/api/morning/test":
+                self.app.morning_test()
             elif u.path == "/api/phone":
                 self.app.phone_start() if self._body().get("enabled") else self.app.phone_stop()
             elif u.path == "/api/phone/reset":
@@ -745,17 +842,26 @@ def serve(app: App, host="127.0.0.1", port=8000, tries=10) -> ThreadingHTTPServe
     raise SystemExit(f"порты {port}–{port + tries - 1} заняты")
 
 
-def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
-    app = App(root, root / "live")
+def main(root: Path, port: int = 8000, open_browser: bool = True, demo_mode: bool = False) -> None:
+    if demo_mode:
+        demo.prepare(root, root / "live" / "demo")
+        app = App(root, root / "live" / "demo", demo=True)
+    else:
+        app = App(root, root / "live")
     httpd = serve(app, port=port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}"
-    print(f"\n  Turnly работает: {url}\n  Не закрывайте это окно. Выход — Ctrl+C или закрыть окно.\n", flush=True)
-    if (app.cfg.get("phone") or {}).get("enabled"):
+    print(f"\n  Turnly{' (демо)' if demo_mode else ''} работает: {url}\n"
+          f"  Не закрывайте это окно. Выход — Ctrl+C или закрыть окно.\n", flush=True)
+    if demo_mode:
+        app.start()
+    elif (app.cfg.get("phone") or {}).get("enabled"):
         try:
             app.phone_start()
             print(f"  Зал на телефоне: {app.phone_url() or 'нет сети'}\n", flush=True)
         except RuntimeError as e:
             print(f"  Зал на телефоне не включился: {e}\n", flush=True)
+    if not demo_mode:
+        threading.Thread(target=app._morning_loop, name="morning", daemon=True).start()
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:
@@ -764,6 +870,7 @@ def main(root: Path, port: int = 8000, open_browser: bool = True) -> None:
         pass
     finally:
         app.stop()
+        app.demo_close()
         app.phone_stop(keep_setting=True)
         for _ in range(50):  # дать сохранить открытые посадки
             if app.phase not in ("starting", "running", "stopping"):

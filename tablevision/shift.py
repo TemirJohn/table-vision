@@ -115,10 +115,10 @@ def plural(n: int, one: str, few: str, many: str) -> str:
 
 
 def _mins(sec) -> str:
-    """Длительность словами: «меньше минуты», «4 минуты», «1 ч 10 мин»."""
+    """Длительность словами: «20 секунд», «4 минуты», «1 ч 10 мин»."""
+    if sec < 59.5:
+        return plural(max(1, int(round(sec / 5)) * 5 if sec >= 10 else int(round(sec))), "секунду", "секунды", "секунд")
     m = int(round(sec / 60))
-    if m < 1:
-        return "меньше минуты"
     if m >= 60:
         return f"{m // 60} ч {m % 60:02d} мин"
     return plural(m, "минуту", "минуты", "минут")
@@ -133,8 +133,8 @@ def _limit(sec) -> str:
 
 
 def _after(sec) -> str:
-    """«через 4 минуты» / «меньше чем через минуту»."""
-    return "меньше чем через минуту" if sec < 60 else f"через {_mins(sec)}"
+    """«через 4 минуты» / «через 20 секунд»."""
+    return f"через {_mins(sec)}"
 
 
 def _table_word(name: str) -> str:
@@ -211,7 +211,64 @@ def _period_text(t0: float, t1: float) -> str:
     return f"{day} – {d1.day} {MONTHS[d1.month - 1]}"
 
 
-def render_shift(data: dict, s: dict, title: str = "Отчёт") -> str:
+def _hour_panel(i: int, h: float, sessions: list[dict], s: dict, on: bool) -> str:
+    """Что было за один час: цифры, кто ждал дольше всех, занятость столов, все компании."""
+    lim = s["alert_wait_s"]
+    ss = [x for x in sessions if _hour(x["start_ts"]) == h]
+    seen = [x for x in ss if not x["started_before_start"]]
+    waits = [(x["time_to_first_visit_s"], x) for x in seen if x["time_to_first_visit_s"] is not None]
+    never = [x for x in seen if x["staff_visits"] == 0 and x["duration_s"] >= lim]
+    in_gap = [(a, b) for a, b in s["gaps"] if a < h + 3600 and b > h]
+
+    facts = []
+    if ss:
+        guests = sum(x["party_size"] for x in ss)
+        facts.append(("Пришли", plural(len(ss), "компания", "компании", "компаний")
+                      + (f", {plural(guests, 'гость', 'гостя', 'гостей')}" if guests else "")))
+    if waits:
+        avg = sum(w for w, _ in waits) / len(waits)
+        facts.append(("Официант подходил", f"в среднем {_after(avg)}"))
+        w, x = max(waits, key=lambda p: p[0])
+        if len(waits) > 1 and w >= 60:
+            facts.append(("Дольше всех ждал", f"{x['table_name']}: {_mins(w)}"))
+    if never:
+        facts.append(("Не подошли ни разу", plural(len(never), "компания", "компании", "компаний")))
+    busy = s["busy_by_hour"].get(h) or {}
+    if busy:
+        facts.append(("Столы были заняты", f"в среднем {_pct(sum(busy.values()) / len(busy))} времени"))
+    dl = "".join(f"<div><dt>{escape(a)}</dt><dd>{escape(b)}</dd></div>" for a, b in facts)
+
+    rows = []
+    for x in ss:
+        w = x["time_to_first_visit_s"]
+        bad = (w is not None and w >= lim) or (not x["started_before_start"] and x["staff_visits"] == 0 and x["duration_s"] >= lim)
+        if x["started_before_start"]:
+            wt = "сели до включения"
+        elif w is not None:
+            wt = f"официант через {_mins(w)}"
+        elif x["staff_visits"] == 0 and x["duration_s"] >= lim:
+            wt = "официант не подошёл"
+        else:
+            wt = "официанта ещё не было"
+        rows.append(f'<li{" class=bad" if bad else ""}><span class="t">{_clock(x["start_ts"])}</span><b>{escape(x["table_name"])}</b>'
+                    f'<span>{plural(x["party_size"], "гость", "гостя", "гостей") if x["party_size"] else ""}</span>'
+                    f'<span class="w">{wt}</span><span class="d">сидели {_mins(x["duration_s"])}</span></li>')
+    body = f'<dl>{dl}</dl>' if dl else ""
+    if rows:
+        body += f'<h4>Кто пришёл</h4><ul class="who">{"".join(rows)}</ul>'
+    dark = sum(min(b, h + 3600) - max(a, h) for a, b in in_gap)
+    if dark >= 3600 - 60:
+        body += '<p class="empty">Весь этот час камера не работала, поэтому данных нет.</p>'
+    else:
+        if not ss:
+            body += '<p class="empty">За этот час новых гостей не было.</p>'
+        if in_gap:
+            body += f'<p class="empty">Камера не работала {" и ".join(f"с {_clock(max(a, h))} до {_clock(min(b, h + 3600))}" for a, b in in_gap)}.</p>'
+    return (f'<section class="hour" id="hour-{i}"{"" if on else " hidden"}>'
+            f'<h3>С {_clock(h)} до {_clock(h + 3600)}</h3>{body}</section>')
+
+
+def render_shift(data: dict, s: dict, title: str = "Отчёт", demo: bool = False) -> str:
     k = s["kpi"]
     s = {**s, "_sessions": data["sessions"]}
     period = _period_text(data["from"], data["to"])
@@ -229,27 +286,32 @@ def render_shift(data: dict, s: dict, title: str = "Отчёт") -> str:
     items = "".join(f'<li class="{tone_dot[t]}"><i></i><p>{escape(x)}</p></li>' for t, x in findings(s))
     notes = f'<h2>Что заметил Turnly</h2><ul class="find">{items}</ul>' if items else ""
 
-    # день по часам: высота — гости, цвет — как долго ждали официанта
+    # день по часам: высота — гости, цвет — как долго ждали официанта; столбик нажимается -> подробности часа
     bars = ""
     hours = [h for h in s["hours"] if s["guests_by_hour"].get(h) or s["wait_by_hour"].get(h) is not None]
     if hours:
         top = max(s["guests_by_hour"].get(h, 0) for h in hours) or 1
-        cols, h = [], hours[0]
-        span = []
+        span, h = [], hours[0]
         while h <= hours[-1]:                  # все часы подряд, пустые тоже: иначе график врёт о времени
             span.append(h)
             h = _hour(h + 5400)
-        for h in span:
+        pick = max(span, key=lambda h: (s["guests_by_hour"].get(h, 0), s["wait_by_hour"].get(h) or 0))
+        cols, panels = [], []
+        for i, h in enumerate(span):
             g, w = s["guests_by_hour"].get(h, 0), s["wait_by_hour"].get(h)
             cls = "" if w is None else "late" if w >= s["alert_wait_s"] else "slow" if w >= s["alert_wait_s"] / 2 else "ok"
-            tip = f"{_clock(h)}–{_clock(h + 3600)}: {plural(g, 'гость', 'гостя', 'гостей')}" + \
-                  (f", ждали официанта в среднем {_mins(w)}" if w is not None else "")
-            cols.append(f'<div class="col" title="{escape(tip)}"><span class="v">{g or ""}</span>'
-                        f'<div class="bar {cls}" style="height:{max(4, 100 * g / top):.0f}%"></div>'
-                        f'<span class="h">{datetime.fromtimestamp(h):%H}</span></div>')
-        bars = (f'<h2>День по часам</h2><div class="chart">{"".join(cols)}</div>'
+            on = h == pick
+            label = f"{_clock(h)}–{_clock(h + 3600)}, {plural(g, 'гость', 'гостя', 'гостей')}"
+            cols.append(f'<button type="button" class="col{" on" if on else ""}" data-h="{i}" aria-pressed="{str(on).lower()}" '
+                        f'aria-controls="hour-{i}" aria-label="{escape(label)}"><span class="v">{g or ""}</span>'
+                        f'<span class="bar {cls}" style="height:{max(4, 100 * g / top):.0f}%"></span>'
+                        f'<span class="h">{datetime.fromtimestamp(h):%H}</span></button>')
+            panels.append(_hour_panel(i, h, data["sessions"], s, on))
+        bars = (f'<h2>День по часам</h2><p class="hint">Нажмите на столбик, чтобы увидеть, что было в этот час.</p>'
+                f'<div class="chart" role="group" aria-label="Гости по часам">{"".join(cols)}</div>'
                 f'<p class="legend"><span><i class="ok"></i>подходили быстро</span><span><i class="slow"></i>ждали дольше {_limit(s["alert_wait_s"] / 2)}</span>'
-                f'<span><i class="late"></i>ждали дольше {_limit(s["alert_wait_s"])}</span><span>Высота столбика — сколько гостей пришло за час</span></p>')
+                f'<span><i class="late"></i>ждали дольше {_limit(s["alert_wait_s"])}</span><span>Высота столбика — сколько гостей пришло за час</span></p>'
+                f'{"".join(panels)}')
 
     per_table = "".join(
         f"<tr><td><b>{escape(t['table'])}</b></td><td class=num>{t['sessions']}</td><td class=num>{t['guests']}</td>"
@@ -303,6 +365,7 @@ def render_shift(data: dict, s: dict, title: str = "Отчёт") -> str:
 *{{box-sizing:border-box}}body{{margin:0;font:500 16px/1.5 "Manrope",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--card);color:var(--ink);font-feature-settings:"tnum" 1}}
 main{{max-width:880px;margin:0 auto;padding:36px 32px 56px}}
 .day{{color:var(--mut);font-weight:700;margin:0}}
+.demo{{margin:0 0 22px;padding:12px 16px;border-radius:12px;background:var(--paper);color:var(--mut);font-size:14.5px}}
 h1{{font-size:40px;line-height:1.1;font-weight:800;letter-spacing:-.03em;margin:6px 0 8px}}
 .sub{{font-size:19px;color:var(--mut);margin:0;max-width:52ch}}
 h2{{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:44px 0 16px}}
@@ -312,9 +375,26 @@ h3{{font-size:16px;font-weight:800;margin:28px 0 10px}}
 .find li i{{width:10px;height:10px;border-radius:50%;background:var(--faint);transform:translateY(-1px)}}
 .find li.bad i{{background:var(--red)}}.find li.good i{{background:var(--green)}}
 .find p{{margin:0;font-size:17px;max-width:60ch}}
+.hint{{color:var(--mut);font-size:14px;margin:-8px 0 0}}
 .chart{{display:flex;align-items:flex-end;gap:6px;height:180px;padding-top:22px;border-bottom:1px solid var(--line)}}
-.col{{flex:1;min-width:18px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}}
-.col .bar{{width:100%;max-width:44px;border-radius:6px 6px 0 0;background:var(--bar)}}
+.col{{flex:1;min-width:18px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;
+  background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;border-radius:8px 8px 0 0;-webkit-tap-highlight-color:transparent}}
+.col::before{{content:"";position:absolute;inset:0 -3px;border-radius:8px 8px 0 0;background:var(--paper);opacity:0;transition:opacity .15s}}
+.col:hover::before{{opacity:.7}}.col.on::before{{opacity:1}}
+.col:focus-visible{{outline:2px solid var(--ink);outline-offset:3px}}
+.col>*{{position:relative}}
+.col .bar{{display:block;width:100%;max-width:44px;border-radius:6px 6px 0 0;background:var(--bar)}}
+.col.on .h{{color:var(--ink);font-weight:800}}
+.hour{{margin-top:22px;padding:22px 24px;border-radius:16px;background:var(--paper)}}
+.hour h3{{margin:0 0 14px;font-size:20px;letter-spacing:-.01em}}
+.hour dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px 24px;margin:0}}
+.hour dt{{color:var(--mut);font-size:13px}}.hour dd{{margin:2px 0 0;font-weight:700;font-size:16px}}
+.hour h4{{font-size:14px;color:var(--mut);font-weight:700;margin:22px 0 6px}}
+.who{{list-style:none;margin:0;padding:0}}
+.who li{{display:grid;grid-template-columns:52px minmax(70px,auto) 80px 1fr auto;gap:12px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line);font-size:15px}}
+.who .t{{color:var(--mut)}}.who .d{{color:var(--mut);font-size:13.5px}}
+.who li.bad .w,.who li.bad b{{color:var(--red);font-weight:700}}
+.empty{{color:var(--mut);margin:12px 0 0}}
 .bar.ok{{background:var(--ink)}}.bar.slow{{background:var(--amber)}}.bar.late{{background:var(--red)}}
 .col .v{{font-size:12px;font-weight:700;color:var(--mut);margin-bottom:4px}}
 .col .h{{position:absolute;bottom:-24px;font-size:12px;color:var(--faint)}}
@@ -329,8 +409,10 @@ th{{color:var(--mut);font-weight:600;font-size:12.5px}}.num{{text-align:right}}.
 .warnrow td,.warnrow td b{{color:var(--red)}}
 .gaps{{margin:8px 0;padding-left:20px}}
 .note{{color:var(--faint);font-size:13px;margin-top:36px;max-width:70ch}}
-@media (max-width:640px){{main{{padding:24px 18px 40px}}h1{{font-size:30px}}.sub{{font-size:17px}}.chart{{gap:3px}}.col .v{{font-size:10px}}}}
+@media (max-width:640px){{main{{padding:24px 18px 40px}}h1{{font-size:30px}}.sub{{font-size:17px}}.chart{{gap:3px}}.col .v{{font-size:10px}}.hour{{padding:18px}}
+  .who li{{grid-template-columns:46px 1fr auto;gap:2px 10px}}.who li .w{{grid-column:2/4}}.who li .d{{display:none}}}}
 </style></head><body><main>
+{'<p class="demo">Пример отчёта для демо: история за неделю выдумана, сегодняшние гости — с записи чужого кафе.</p>' if demo else ""}
 <p class="day">{escape(period)}</p>
 <h1>{escape(head)}</h1>
 <p class="sub">{escape(sub)}</p>
@@ -338,4 +420,55 @@ th{{color:var(--mut);font-weight:600;font-size:12.5px}}.num{{text-align:right}}.
 {bars}
 {details}
 <p class="note">Цифры приблизительные: Turnly считает по видео, а не по кассе. Лица не распознаются и видео не записывается.</p>
-</main></body></html>"""
+</main>
+<script>
+const cols = [...document.querySelectorAll(".col")];
+function pick(c) {{
+  cols.forEach(x => {{ const on = x === c; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on);
+    document.getElementById("hour-" + x.dataset.h).hidden = !on; }});
+}}
+cols.forEach((c, i) => {{
+  c.onclick = () => pick(c);
+  c.onkeydown = e => {{ const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (d && cols[i + d]) {{ e.preventDefault(); cols[i + d].focus(); pick(cols[i + d]); }} }};
+}});
+</script></body></html>"""
+
+
+# ---------------------------------------------------------------- утренняя сводка в Telegram
+LAST_WEEK = ["в прошлый понедельник", "в прошлый вторник", "в прошлую среду", "в прошлый четверг",
+             "в прошлую пятницу", "в прошлую субботу", "в прошлое воскресенье"]
+
+
+def morning_text(data: dict, s: dict, prev: dict | None = None) -> str:
+    """Итоги суток для владельца одним сообщением. prev — summarize() того же окна неделю назад."""
+    d0 = datetime.fromtimestamp((data["from"] + data["to"]) / 2)   # день, на который пришлась середина суток
+    day = f"{WEEKDAYS[d0.weekday()].lower()}, {d0.day} {MONTHS[d0.month - 1]}"
+    k = s["kpi"]
+    lines = [f"☀️ Итоги за {day}", ""]
+    if not k["covered_min"] and not k["sessions"]:
+        lines.append("Turnly в эти сутки не следил за залом, поэтому итогов нет. "
+                     "Проверьте, что компьютер в кафе включён и Turnly запущен.")
+        return "\n".join(lines)
+    if not k["sessions"]:
+        lines.append("Гостей Turnly не видел.")
+        return "\n".join(lines)
+    head = plural(k["sessions"], "компания", "компании", "компаний")
+    head += f", {plural(k['guests'], 'гость', 'гостя', 'гостей')}" if k["guests"] else ""
+    pk = prev["kpi"] if prev else None
+    if pk and pk["covered_min"] >= 60:
+        diff = k["sessions"] - pk["sessions"]
+        when = LAST_WEEK[d0.weekday()]
+        head += (f". Столько же, сколько {when}" if diff == 0 else
+                 f". На {plural(abs(diff), 'компанию', 'компании', 'компаний')} {'больше' if diff > 0 else 'меньше'}, чем {when}")
+    lines.append(head + ".")
+    if k["wait_avg"] is not None:
+        lines.append(f"Официант подходил в среднем {_after(k['wait_avg'])}.")
+    notes = findings({**s, "_sessions": data["sessions"]})
+    if notes:
+        lines.append("")
+        mark = {"bad": "🔴", "good": "🟢", "info": "▫️"}
+        lines += [f"{mark[t]} {x}" for t, x in notes]
+    lines += ["", "Подробности по часам — в Turnly, вкладка «Отчёт»."]
+    return "\n".join(lines)
+

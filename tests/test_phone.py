@@ -129,7 +129,8 @@ def test_telegram_flow(setup, monkeypatch):
     token = "123456789:" + "A" * 35
     assert req(admin + "/api/telegram", {"token": token})[0] == 200
     st = json.loads(req(admin + "/api/status")[1])
-    assert st["telegram"] == {"bot": "cafe_bot", "chat": None, "connected": False, "error": None}
+    assert st["telegram"] == {"bot": "cafe_bot", "chat": None, "connected": False, "error": None,
+                              "morning": {"on": True, "at": "09:00"}}
     assert token not in json.dumps(st)                     # токен наружу не отдаём
     assert req(admin + "/api/telegram/find", {})[0] == 200
     assert fake.msgs and "Turnly подключён" in fake.msgs[-1]
